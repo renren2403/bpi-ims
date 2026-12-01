@@ -230,7 +230,6 @@ class PAPManagementTest extends TestCase
         $response = $this->actingAs($admin)->post(route('admin.paps.indicators.store', $pap), [
             'code' => 'PI-01',
             'name' => 'Number of phytosanitary certificates issued',
-            'unit_of_measure' => 'certificates',
             'type' => 'output',
             'is_active' => '1',
         ]);
@@ -240,7 +239,6 @@ class PAPManagementTest extends TestCase
             'pap_id' => $pap->id,
             'code' => 'PI-01',
             'name' => 'Number of phytosanitary certificates issued',
-            'unit_of_measure' => 'certificates',
             'type' => 'output',
         ]);
     }
@@ -259,7 +257,6 @@ class PAPManagementTest extends TestCase
         $response = $this->actingAs($admin)->put(route('admin.indicators.update', $indicator), [
             'code' => 'PI-NEW',
             'name' => 'New Name for Indicator',
-            'unit_of_measure' => 'reports',
             'type' => 'outcome',
             'is_active' => '1',
         ]);
@@ -337,7 +334,6 @@ class PAPManagementTest extends TestCase
             'pap_id' => $pap->id,
             'code' => 'PI-QUICK',
             'name' => 'Number of quarantine inspections executed',
-            'unit_of_measure' => 'inspections',
             'type' => 'output',
         ]);
 
@@ -347,7 +343,6 @@ class PAPManagementTest extends TestCase
             'indicator' => [
                 'pap_id' => $pap->id,
                 'code' => 'PI-QUICK',
-                'unit_of_measure' => 'inspections',
             ],
         ]);
 

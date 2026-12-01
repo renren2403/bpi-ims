@@ -196,7 +196,8 @@
                                         $sidebarUser->operating_unit_id,
                                     )
                                         ->where('status', 'submitted_to_head')
-                                        ->count();
+                                        ->distinct()
+                                        ->count('year');
                                 }
                             @endphp
                             <a href="{{ route('head.reviews.index') }}"
@@ -515,22 +516,8 @@
             </div>
         </header>
 
-        <!-- Flash Messages & Main Content Workspace (Corner-Optimized Padding) -->
+        <!-- Main Content Workspace (Corner-Optimized Padding) -->
         <main class="flex-1 overflow-y-auto p-5 lg:p-6 space-y-5">
-            @if (session('status'))
-                <div
-                    class="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl shadow-sm flex items-center gap-2">
-                    <span>✓</span> {{ session('status') }}
-                </div>
-            @endif
-
-            @if (session('error'))
-                <div
-                    class="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold rounded-xl shadow-sm flex items-center gap-2">
-                    <span>⚠️</span> {{ session('error') }}
-                </div>
-            @endif
-
             @yield('content')
         </main>
     </div>
@@ -670,6 +657,65 @@
             window.addEventListener('scroll', hideTooltip, true);
         })();
     </script>
+
+    @if (session('status') || session('error'))
+        @php
+            $toastIsError = (bool) session('error');
+            $toastMessage = session('error') ?? session('status');
+        @endphp
+        <div id="appToastContainer"
+            role="{{ $toastIsError ? 'alert' : 'status' }}"
+            aria-live="polite"
+            class="fixed top-5 right-5 z-[100] w-[min(420px,calc(100vw-2rem))] pointer-events-auto transition-all duration-300 ease-out transform translate-y-0 opacity-100">
+            <div class="relative overflow-hidden rounded-2xl bg-white/95 backdrop-blur-md border {{ $toastIsError ? 'border-rose-200 shadow-lg shadow-rose-900/10' : 'border-emerald-200 shadow-lg shadow-emerald-900/10' }} p-4 flex items-start gap-3">
+                <div class="w-8 h-8 rounded-xl {{ $toastIsError ? 'bg-rose-100 text-rose-600' : 'bg-emerald-100 text-emerald-600' }} flex items-center justify-center shrink-0">
+                    @if ($toastIsError)
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    @else
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                        </svg>
+                    @endif
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-[11px] font-black uppercase tracking-wider {{ $toastIsError ? 'text-rose-700' : 'text-emerald-700' }}">
+                        {{ $toastIsError ? 'Action Required' : 'Success' }}
+                    </p>
+                    <p class="text-xs font-semibold text-slate-700 mt-0.5 leading-relaxed">{{ $toastMessage }}</p>
+                </div>
+                <button type="button" onclick="dismissAppToast()"
+                    aria-label="Dismiss notification"
+                    class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+                <div id="appToastProgress"
+                    class="absolute bottom-0 left-0 h-0.5 {{ $toastIsError ? 'bg-rose-500' : 'bg-emerald-500' }} transition-all ease-linear"
+                    style="width: 100%; transition-duration: 5500ms;"></div>
+            </div>
+        </div>
+        <script>
+            function dismissAppToast() {
+                const toast = document.getElementById('appToastContainer');
+                if (!toast) return;
+                toast.classList.add('opacity-0', '-translate-y-2');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                setTimeout(() => toast.remove(), 300);
+            }
+            document.addEventListener('DOMContentLoaded', function() {
+                const progress = document.getElementById('appToastProgress');
+                if (progress) {
+                    requestAnimationFrame(() => {
+                        progress.style.width = '0%';
+                    });
+                }
+                setTimeout(dismissAppToast, 5500);
+            });
+        </script>
+    @endif
 </body>
 
 </html>

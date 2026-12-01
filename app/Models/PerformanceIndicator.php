@@ -16,7 +16,6 @@ class PerformanceIndicator extends Model
         'sub_activity',
         'code',
         'name',
-        'unit_of_measure',
         'type',
         'is_active',
     ];

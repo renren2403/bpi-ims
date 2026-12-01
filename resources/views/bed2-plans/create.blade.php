@@ -107,17 +107,22 @@
                         </span>
                     </div>
                     <div class="flex items-center gap-2 mt-2 flex-wrap text-[11px]">
-                        <span class="font-extrabold text-slate-400 uppercase tracking-wider text-[10px]">Hierarchy Legend:</span>
-                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-purple-50 text-purple-900 font-extrabold border-l-4 border-l-purple-600 shadow-2xs">
+                        <span class="font-extrabold text-slate-400 uppercase tracking-wider text-[10px]">Hierarchy
+                            Legend:</span>
+                        <span
+                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-purple-50 text-purple-900 font-extrabold border-l-4 border-l-purple-600 shadow-2xs">
                             Purple Border = Program / PAP
                         </span>
-                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-50 text-indigo-900 font-extrabold border-l-4 border-l-indigo-500 shadow-2xs">
+                        <span
+                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-50 text-indigo-900 font-extrabold border-l-4 border-l-indigo-500 shadow-2xs">
                             Indigo Border = Activity
                         </span>
-                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-50 text-amber-900 font-extrabold border-l-4 border-l-amber-500 shadow-2xs">
+                        <span
+                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-50 text-amber-900 font-extrabold border-l-4 border-l-amber-500 shadow-2xs">
                             Amber Border = Sub-activity
                         </span>
-                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 text-slate-700 font-bold border-l-4 border-l-slate-300 shadow-2xs">
+                        <span
+                            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 text-slate-700 font-bold border-l-4 border-l-slate-300 shadow-2xs">
                             White Rows = Indicators &amp; Targets
                         </span>
                     </div>
@@ -170,11 +175,51 @@
                     <button type="button" onclick="document.getElementById('smartSheetForm').requestSubmit()"
                         class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
                         <span>💾</span>
-                        <span>Save BED-2 Plan</span>
+                        <span>Save BED-2 Draft</span>
                     </button>
                 </div>
             </div>
         </div>
+        @php
+            $sheetCellCommentCount = $existingPlans->sum(fn($p) => $p->comments->count());
+            $sheetReturnedRemarks = $existingPlans
+                ->where('status', 'returned')
+                ->pluck('remarks')
+                ->filter()
+                ->unique()
+                ->values();
+        @endphp
+        @if (($overallComment ?? null) || $sheetCellCommentCount > 0 || $sheetReturnedRemarks->isNotEmpty())
+            <div class="p-4 bg-rose-50/90 border border-rose-200 rounded-2xl text-xs space-y-2 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 text-rose-900 font-extrabold">
+                        <span>💬</span>
+                        <span>Division Chief Review Feedback for FY {{ $year }} BED-2</span>
+                    </div>
+                    @if ($sheetCellCommentCount > 0)
+                        <span
+                            class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
+                            {{ $sheetCellCommentCount }} Cell Comment(s) Highlighted Below
+                        </span>
+                    @endif
+                </div>
+                @if ($overallComment ?? null)
+                    <div class="p-3 rounded-xl bg-white border border-rose-200/80 text-slate-800 space-y-1">
+                        <p class="text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                            Overall Draft Comment @if ($overallComment->user)
+                                &mdash; {{ $overallComment->user->name }}
+                            @endif
+                        </p>
+                        <p class="text-xs font-semibold text-slate-800 leading-relaxed">{{ $overallComment->comment }}</p>
+                    </div>
+                @endif
+                @foreach ($sheetReturnedRemarks as $sheetRemark)
+                    @if (!($overallComment ?? null) || !str_contains($sheetRemark, $overallComment->comment))
+                        <p class="text-xs font-semibold text-rose-800 italic">{{ $sheetRemark }}</p>
+                    @endif
+                @endforeach
+            </div>
+        @endif
         @if ($errors->any())
             <div
                 class="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-2xl space-y-1 shadow-sm">
@@ -192,8 +237,10 @@
             <input type="hidden" name="operating_unit_id" value="{{ $defaultOuId }}">
             <input type="hidden" name="year" value="{{ $year }}">
             <!-- Table Container with Full Screen Height and Responsive Scrollbars -->
-            <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-285px)] min-h-[440px]">
-                <div id="tableScrollContainer" class="sheet-scroll-container flex-1 overflow-x-auto overflow-y-auto relative">
+            <div
+                class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-285px)] min-h-[440px]">
+                <div id="tableScrollContainer"
+                    class="sheet-scroll-container flex-1 overflow-x-auto overflow-y-auto relative">
                     <table class="w-full text-left text-xs border-collapse" id="smartSheetTable">
                         <!-- Clean Sticky Table Header -->
                         <thead
@@ -204,12 +251,8 @@
                                     PROGRAM / PROJECTS / ACTIVITIES
                                 </th>
                                 <th rowspan="2"
-                                    class="p-3 border-r border-slate-200 min-w-[300px] max-w-[380px] w-[330px] text-left bg-slate-50 text-slate-700">
+                                    class="p-3 border-r border-slate-200 min-w-[320px] max-w-[420px] w-[360px] text-left bg-slate-50 text-slate-700">
                                     KEY INDICATORS
-                                </th>
-                                <th rowspan="2"
-                                    class="p-2 border-r border-slate-200 min-w-[70px] w-[70px] text-center bg-slate-50 text-slate-700">
-                                    Unit
                                 </th>
                                 <th rowspan="2"
                                     class="p-2 border-r border-amber-200 min-w-[100px] w-[100px] text-center bg-amber-50/90 text-amber-900 font-black">
@@ -246,28 +289,60 @@
                             </tr>
                             <tr class="text-[9px] font-bold text-slate-500 bg-slate-100/60 border-t border-slate-200">
                                 <!-- Q1 (Mint / Emerald) -->
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-emerald-50/50 text-emerald-900">Jan</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-emerald-50/50 text-emerald-900">Feb</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-emerald-50/50 text-emerald-900">Mar</th>
-                                <th class="p-1 border-r border-emerald-300 min-w-[70px] w-[70px] text-center bg-emerald-200/90 font-black text-emerald-950">Q1</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-emerald-50/50 text-emerald-900">
+                                    Jan</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-emerald-50/50 text-emerald-900">
+                                    Feb</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-emerald-50/50 text-emerald-900">
+                                    Mar</th>
+                                <th
+                                    class="p-1 border-r border-emerald-300 min-w-[70px] w-[70px] text-center bg-emerald-200/90 font-black text-emerald-950">
+                                    Q1</th>
 
                                 <!-- Q2 (Sky / Cyan) -->
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-sky-50/50 text-sky-900">Apr</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-sky-50/50 text-sky-900">May</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-sky-50/50 text-sky-900">Jun</th>
-                                <th class="p-1 border-r border-sky-300 min-w-[70px] w-[70px] text-center bg-sky-200/90 font-black text-sky-950">Q2</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-sky-50/50 text-sky-900">
+                                    Apr</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-sky-50/50 text-sky-900">
+                                    May</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-sky-50/50 text-sky-900">
+                                    Jun</th>
+                                <th
+                                    class="p-1 border-r border-sky-300 min-w-[70px] w-[70px] text-center bg-sky-200/90 font-black text-sky-950">
+                                    Q2</th>
 
                                 <!-- Q3 (Warm Amber) -->
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-amber-50/50 text-amber-900">Jul</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-amber-50/50 text-amber-900">Aug</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-amber-50/50 text-amber-900">Sep</th>
-                                <th class="p-1 border-r border-amber-300 min-w-[70px] w-[70px] text-center bg-amber-200/90 font-black text-amber-950">Q3</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-amber-50/50 text-amber-900">
+                                    Jul</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-amber-50/50 text-amber-900">
+                                    Aug</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-amber-50/50 text-amber-900">
+                                    Sep</th>
+                                <th
+                                    class="p-1 border-r border-amber-300 min-w-[70px] w-[70px] text-center bg-amber-200/90 font-black text-amber-950">
+                                    Q3</th>
 
                                 <!-- Q4 (Soft Purple) -->
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-purple-50/50 text-purple-900">Oct</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-purple-50/50 text-purple-900">Nov</th>
-                                <th class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-purple-50/50 text-purple-900">Dec</th>
-                                <th class="p-1 border-r border-purple-300 min-w-[70px] w-[70px] text-center bg-purple-200/90 font-black text-purple-950">Q4</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-purple-50/50 text-purple-900">
+                                    Oct</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-purple-50/50 text-purple-900">
+                                    Nov</th>
+                                <th
+                                    class="p-1 border-r border-slate-200 min-w-[65px] w-[65px] text-center bg-purple-50/50 text-purple-900">
+                                    Dec</th>
+                                <th
+                                    class="p-1 border-r border-purple-300 min-w-[70px] w-[70px] text-center bg-purple-200/90 font-black text-purple-950">
+                                    Q4</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-200 bg-white" id="sheetTbody">
@@ -303,7 +378,7 @@
                         <button type="button" onclick="document.getElementById('smartSheetForm').requestSubmit()"
                             class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
                             <span>💾</span>
-                            <span>Save BED-2 Plan</span>
+                            <span>Save BED-2 Draft</span>
                         </button>
                     </div>
                 </div>
@@ -430,12 +505,39 @@
             const isHidden = menu.classList.contains('hidden');
             closeAllInsertMenus();
             if (isHidden) {
+                const td = btn.closest('td');
+                if (td) {
+                    td.style.zIndex = '35';
+                }
+
+                // Flip upward if near the bottom of the scroll container
+                const rect = btn.getBoundingClientRect();
+                const container = document.getElementById('tableScrollContainer');
+                const contRect = container ? container.getBoundingClientRect() : {
+                    bottom: window.innerHeight,
+                    top: 0
+                };
+                const spaceBelow = Math.min(window.innerHeight, contRect.bottom) - rect.bottom;
+                if (spaceBelow < 165 && (rect.top - contRect.top) > 150) {
+                    menu.classList.remove('top-full', 'mt-1');
+                    menu.classList.add('bottom-full', 'mb-1');
+                } else {
+                    menu.classList.remove('bottom-full', 'mb-1');
+                    menu.classList.add('top-full', 'mt-1');
+                }
+
                 menu.classList.remove('hidden');
             }
         }
 
         function closeAllInsertMenus() {
-            document.querySelectorAll('.row-insert-menu').forEach(m => m.classList.add('hidden'));
+            document.querySelectorAll('.row-insert-menu').forEach(m => {
+                m.classList.add('hidden');
+                const td = m.closest('td');
+                if (td) {
+                    td.style.zIndex = '';
+                }
+            });
         }
 
         document.addEventListener('click', function(e) {
@@ -544,21 +646,28 @@
                 const subProgName = plan.sub_program || (plan.performance_indicator ? plan.performance_indicator
                     .sub_program : '');
 
+                const planComments = {};
+                if (plan && Array.isArray(plan.comments)) {
+                    plan.comments.forEach(c => {
+                        if (c && c.cell_key) planComments[c.cell_key] = c.comment || '';
+                    });
+                }
+
                 if (progName && progName !== lastProgram) {
-                    addProgramRow(plan.pap_id, progName);
+                    addProgramRow(plan.pap_id, progName, null, planComments.program || '');
                     lastProgram = progName;
                     lastActivity = null;
                     lastSubProgram = null;
                 }
 
                 if (actName && actName !== lastActivity) {
-                    addActivityRow(actName);
+                    addActivityRow(actName, null, planComments.activity || '');
                     lastActivity = actName;
                     lastSubProgram = null; // Always reset sub-program on activity change
                 }
 
                 if (subProgName && subProgName !== lastSubProgram) {
-                    addSubactivityRow(subProgName);
+                    addSubactivityRow(subProgName, null, planComments.sub_activity || '');
                     lastSubProgram = subProgName;
                 }
 
@@ -569,26 +678,24 @@
             setTimeout(resizeAllTextareas, 50);
             setTimeout(resizeAllTextareas, 200);
         }
-
         // 1. PROGRAM ROW: Dedicated structural row with NOTHING in Indicator & Target columns
-        function addProgramRow(progId = '', progName = '', insertAfterRow = null) {
+        function addProgramRow(progId = '', progName = '', insertAfterRow = null, cellComment = '') {
             const rowId = 'prog_row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-
             const html = `
                 <tr class="program-row bg-slate-100/90 border-t-2 border-b border-slate-300 font-bold select-none" id="${rowId}">
                     <!-- Col 1 & 2: Program Title (Bleeds across Key Indicators column with full auto-wrapping) -->
-                    <td colspan="2" class="p-1 px-2 border-r border-slate-300 border-l-4 border-l-purple-600 align-middle">
+                    <td colspan="2" class="p-1 px-2 border-r border-slate-300 border-l-4 border-l-purple-600 align-middle relative ${cellComment ? 'bg-rose-50/50' : ''}" ${cellComment ? `title="${escapeHtml(cellComment)}"` : ''}>
+                        ${cellComment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <div class="relative w-full">
                             <textarea rows="1" class="program-input sheet-cell-input sheet-cell-textarea text-xs font-black text-slate-900 px-2 py-1 tracking-wide uppercase placeholder:text-slate-400 placeholder:normal-case placeholder:font-normal w-full"
                                 placeholder="Type Program / PAP title..." autocomplete="off"
                                 oninput="autoResizeTextarea(this)">${escapeHtml(progName)}</textarea>
                             <input type="hidden" class="program-id-hidden" value="${progId}">
+                            ${cellComment ? `<div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 mt-0.5 mx-1 font-semibold">💬 ${escapeHtml(cellComment)}</div>` : ''}
                             <div class="autocomplete-dropdown absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-[60] max-h-64 overflow-y-auto hidden min-w-[360px] w-full"></div>
                         </div>
                     </td>
-                    <!-- Col 3: Unit (Blank) -->
-                    <td class="p-1 border-r border-slate-200 bg-slate-100/60"></td>
-                    <!-- Col 4: Annual Target (Blank) -->
+                    <!-- Col 3: Annual Target (Blank) -->
                     <td class="p-1 border-r border-slate-300 bg-amber-50/30"></td>
                     <!-- Q1 Months & Total -->
                     <td class="p-1 border-r border-slate-200 bg-slate-100/60"></td>
@@ -635,7 +742,6 @@
                     </td>
                 </tr>
             `;
-
             const newRow = insertRow(html, insertAfterRow);
             const input = newRow.querySelector('.program-input');
             const hidden = newRow.querySelector('.program-id-hidden');
@@ -652,23 +758,23 @@
         }
 
         // 2. ACTIVITY ROW: Dedicated structural row with NOTHING in Indicator & Target columns
-        function addActivityRow(actName = '', insertAfterRow = null) {
+        function addActivityRow(actName = '', insertAfterRow = null, cellComment = '') {
             const rowId = 'act_row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
 
             const html = `
                 <tr class="activity-row bg-slate-50 border-b border-slate-200 font-semibold select-none" id="${rowId}">
                     <!-- Col 1 & 2: Activity Title (Bleeds across Key Indicators column with full auto-wrapping) -->
-                    <td colspan="2" class="p-1 px-2 border-r border-slate-200 border-l-4 border-l-indigo-500 align-middle">
+                    <td colspan="2" class="p-1 px-2 border-r border-slate-200 border-l-4 border-l-indigo-500 align-middle relative ${cellComment ? 'bg-rose-50/50' : ''}" ${cellComment ? `title="${escapeHtml(cellComment)}"` : ''}>
+                        ${cellComment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <div class="relative w-full pl-3">
                             <textarea rows="1" class="activity-input sheet-cell-input sheet-cell-textarea text-xs font-bold text-slate-800 px-2 py-1 placeholder:text-slate-400 placeholder:font-normal w-full"
                                 placeholder="Type Activity title..." autocomplete="off"
                                 oninput="autoResizeTextarea(this)">${escapeHtml(actName)}</textarea>
+                            ${cellComment ? `<div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 mt-0.5 mx-1 font-semibold">💬 ${escapeHtml(cellComment)}</div>` : ''}
                             <div class="autocomplete-dropdown absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-[60] max-h-64 overflow-y-auto hidden min-w-[360px] w-full"></div>
                         </div>
                     </td>
-                    <!-- Col 3: Unit (Blank) -->
-                    <td class="p-1 border-r border-slate-200 bg-slate-50/70"></td>
-                    <!-- Col 4: Annual Target (Blank) -->
+                    <!-- Col 3: Annual Target (Blank) -->
                     <td class="p-1 border-r border-slate-300 bg-amber-50/20"></td>
                     <!-- Q1 Months & Total -->
                     <td class="p-1 border-r border-slate-200 bg-slate-50/70"></td>
@@ -730,22 +836,22 @@
         }
 
         // 3. SUB-ACTIVITY ROW: Dedicated structural row with NOTHING in Indicator & Target columns
-        function addSubactivityRow(subActName = '', insertAfterRow = null) {
+        function addSubactivityRow(subActName = '', insertAfterRow = null, cellComment = '') {
             const rowId = 'subact_row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
 
             const html = `
                 <tr class="subactivity-row bg-slate-50/50 border-b border-slate-200 select-none" id="${rowId}">
                     <!-- Col 1 & 2: Sub-activity Title (Bleeds across Key Indicators column with full auto-wrapping) -->
-                    <td colspan="2" class="p-1 px-2 border-r border-slate-200 border-l-4 border-l-amber-500 align-middle">
+                    <td colspan="2" class="p-1 px-2 border-r border-slate-200 border-l-4 border-l-amber-500 align-middle relative ${cellComment ? 'bg-rose-50/50' : ''}" ${cellComment ? `title="${escapeHtml(cellComment)}"` : ''}>
+                        ${cellComment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <div class="relative w-full pl-6">
                             <textarea rows="1" class="subactivity-input sheet-cell-input sheet-cell-textarea text-xs font-semibold text-slate-700 px-2 py-1 placeholder:text-slate-400 placeholder:font-normal w-full"
                                 placeholder="Type sub-activity or component title..." autocomplete="off"
                                 oninput="autoResizeTextarea(this)">${escapeHtml(subActName)}</textarea>
+                            ${cellComment ? `<div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 mt-0.5 mx-1 font-semibold">💬 ${escapeHtml(cellComment)}</div>` : ''}
                         </div>
                     </td>
-                    <!-- Col 3: Unit (Blank) -->
-                    <td class="p-1 border-r border-slate-200 bg-slate-50/40"></td>
-                    <!-- Col 4: Annual Target (Blank) -->
+                    <!-- Col 3: Annual Target (Blank) -->
                     <td class="p-1 border-r border-slate-300 bg-amber-50/10"></td>
                     <!-- Q1 Months & Total -->
                     <td class="p-1 border-r border-slate-200 bg-slate-50/40"></td>
@@ -811,7 +917,8 @@
 
             // Resolve values dynamically from planData or DOM context
             let papId = planData ? planData.pap_id : '';
-            let programName = planData ? (planData.program_name || (planData.pap ? (planData.pap.category || planData.pap.name) : '')) : '';
+            let programName = planData ? (planData.program_name || (planData.pap ? (planData.pap.category || planData.pap
+                .name) : '')) : '';
             let activity = planData ? (planData.activity || (planData.performance_indicator ? planData.performance_indicator
                 .activity : '')) : '';
             let subProgram = planData ? (planData.sub_program || (planData.performance_indicator ? planData
@@ -823,8 +930,6 @@
                 .performance_indicator.name : '')) : '';
             let indicatorCode = planData ? (planData.indicator_code || (planData.performance_indicator ? planData
                 .performance_indicator.code : '')) : '';
-            let unit = planData ? (planData.unit_of_measure || (planData.performance_indicator ? planData
-                .performance_indicator.unit_of_measure : '')) : '';
             let annualTarget = planData ? parseFloat(planData.annual_target || 0) : 0;
             let planId = planData ? (planData.id || '') : '';
 
@@ -832,6 +937,19 @@
             for (let i = 1; i <= 12; i++) {
                 m[i] = planData ? parseFloat(planData[`m${i}_target`] || 0) : 0;
             }
+
+            const cellComments = {};
+            if (planData && Array.isArray(planData.comments)) {
+                planData.comments.forEach(c => {
+                    if (c && c.cell_key) cellComments[c.cell_key] = c.comment || '';
+                });
+            }
+            const indComment = cellComments.indicator || '';
+            const annualComment = cellComments.annual_target || '';
+            const q1Comment = cellComments.q1_target || '';
+            const q2Comment = cellComments.q2_target || '';
+            const q3Comment = cellComments.q3_target || '';
+            const q4Comment = cellComments.q4_target || '';
 
             const html = `
                 <tr class="data-row hover:bg-slate-50/90 transition border-b border-slate-200" id="row_${idx}" data-index="${idx}" data-plan-id="${planId}">
@@ -849,8 +967,9 @@
                         </div>
                     </td>
 
-                    <!-- Col 2: Key Indicators (STRICTLY ON INDICATOR ROWS!) -->
-                    <td class="p-1 border-r border-slate-200 align-middle min-w-[280px] max-w-[360px] w-[320px] relative">
+                    <!-- Col 2: Key Indicators -->
+                    <td class="p-1 border-r border-slate-200 align-middle min-w-[300px] max-w-[420px] w-[360px] relative ${indComment ? 'bg-rose-50/40' : ''}" ${indComment ? `title="${escapeHtml(indComment)}"` : ''}>
+                        ${indComment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <div class="w-full py-0.5">
                             <textarea rows="1" name="plans[${idx}][indicator_name]" id="indicator_search_${idx}"
                                 placeholder="Type Key Performance Indicator..."
@@ -859,18 +978,14 @@
                                 oninput="autoResizeTextarea(this)">${escapeHtml(indicatorName)}</textarea>
                             <input type="hidden" name="plans[${idx}][performance_indicator_id]" id="indicator_id_${idx}" value="${indicatorId}">
                             <input type="hidden" name="plans[${idx}][indicator_code]" id="indicator_code_${idx}" value="${escapeHtml(indicatorCode)}">
+                            ${indComment ? `<div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 mt-0.5 mx-1 font-semibold">💬 ${escapeHtml(indComment)}</div>` : ''}
                             <div id="indicator_dropdown_${idx}" class="autocomplete-dropdown absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl z-[60] max-h-64 overflow-y-auto hidden min-w-[360px] w-full"></div>
                         </div>
                     </td>
 
-                    <!-- Col 3: Unit -->
-                    <td class="p-0 border-r border-slate-200 text-center align-middle bg-slate-50/40 min-w-[65px] w-[65px]">
-                        <input type="text" name="plans[${idx}][unit_of_measure]" id="unit_${idx}" value="${escapeHtml(unit)}"
-                            class="sheet-cell-input text-center font-bold text-slate-700 py-1.5 text-xs">
-                    </td>
-
-                    <!-- Col 4: Annual Target -->
-                    <td class="p-0 border-r border-slate-300 align-middle bg-amber-50/30 text-center min-w-[95px] w-[95px]">
+                    <!-- Col 3: Annual Target -->
+                    <td class="p-0 border-r border-slate-300 align-middle relative text-center min-w-[95px] w-[95px] ${annualComment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-amber-50/30'}" ${annualComment ? `title="${escapeHtml(annualComment)}"` : ''}>
+                        ${annualComment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <input type="number" step="0.01" min="0" name="plans[${idx}][annual_target]"
                             id="annual_${idx}" value="${annualTarget}" required
                             oninput="recalcRow(${idx})"
@@ -893,7 +1008,8 @@
                             oninput="recalcRow(${idx})"
                             class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
                     </td>
-                    <td class="p-0 border-r border-emerald-200 text-center align-middle bg-emerald-50/70 min-w-[65px] w-[65px]">
+                    <td class="p-0 border-r border-emerald-200 text-center align-middle relative min-w-[65px] w-[65px] ${q1Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-emerald-50/70'}" ${q1Comment ? `title="💬 ${escapeHtml(q1Comment)}"` : ''}>
+                        ${q1Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <span id="q1_badge_${idx}" class="font-mono font-extrabold text-xs text-emerald-950 block py-1.5">0.00</span>
                     </td>
 
@@ -913,7 +1029,8 @@
                             oninput="recalcRow(${idx})"
                             class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
                     </td>
-                    <td class="p-0 border-r border-sky-200 text-center align-middle bg-sky-50/70 min-w-[65px] w-[65px]">
+                    <td class="p-0 border-r border-sky-200 text-center align-middle relative min-w-[65px] w-[65px] ${q2Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-sky-50/70'}" ${q2Comment ? `title="💬 ${escapeHtml(q2Comment)}"` : ''}>
+                        ${q2Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <span id="q2_badge_${idx}" class="font-mono font-extrabold text-xs text-sky-950 block py-1.5">0.00</span>
                     </td>
 
@@ -933,7 +1050,8 @@
                             oninput="recalcRow(${idx})"
                             class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
                     </td>
-                    <td class="p-0 border-r border-amber-200 text-center align-middle bg-amber-50/70 min-w-[65px] w-[65px]">
+                    <td class="p-0 border-r border-amber-200 text-center align-middle relative min-w-[65px] w-[65px] ${q3Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-amber-50/70'}" ${q3Comment ? `title="💬 ${escapeHtml(q3Comment)}"` : ''}>
+                        ${q3Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <span id="q3_badge_${idx}" class="font-mono font-extrabold text-xs text-amber-950 block py-1.5">0.00</span>
                     </td>
 
@@ -953,7 +1071,8 @@
                             oninput="recalcRow(${idx})"
                             class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
                     </td>
-                    <td class="p-0 border-r border-purple-200 text-center align-middle bg-purple-50/70 min-w-[65px] w-[65px]">
+                    <td class="p-0 border-r border-purple-200 text-center align-middle relative min-w-[65px] w-[65px] ${q4Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-purple-50/70'}" ${q4Comment ? `title="💬 ${escapeHtml(q4Comment)}"` : ''}>
+                        ${q4Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
                         <span id="q4_badge_${idx}" class="font-mono font-extrabold text-xs text-purple-950 block py-1.5">0.00</span>
                     </td>
 
@@ -963,7 +1082,6 @@
                             0 / 0
                         </span>
                     </td>
-
                     <!-- Presets & Actions (Sticky Right) -->
                     <td class="sticky right-0 z-10 p-1 text-center align-middle bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.08)] border-l border-slate-200 min-w-[210px] w-[210px]">
                         <div class="grid grid-cols-2 gap-1 w-full max-w-[200px] mx-auto">
@@ -982,7 +1100,7 @@
                                     <span>+ Insert</span>
                                     <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                                 </button>
-                                <div class="row-insert-menu hidden absolute right-0 mt-1 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-50 text-left text-xs font-bold divide-y divide-slate-100">
+                                <div class="row-insert-menu hidden absolute right-0 top-full mt-1 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-50 text-left text-xs font-bold divide-y divide-slate-100">
                                     <button type="button" onclick="addIndicatorRow(null, this.closest('tr')); closeAllInsertMenus();" class="w-full px-3 py-1.5 text-left text-emerald-800 hover:bg-emerald-50 flex items-center gap-1.5">
                                         <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
                                         <span>+ Indicator Row</span>
@@ -1009,7 +1127,6 @@
                     </td>
                 </tr>
             `;
-
             const newRow = insertRow(html, insertAfterRow);
             const subActEl = document.getElementById(`sub_activity_${idx}`);
             const indSearchEl = document.getElementById(`indicator_search_${idx}`);
@@ -1031,7 +1148,10 @@
             function positionDropdown() {
                 const rect = inputEl.getBoundingClientRect();
                 const container = document.getElementById('tableScrollContainer');
-                const contRect = container ? container.getBoundingClientRect() : { bottom: window.innerHeight, top: 0 };
+                const contRect = container ? container.getBoundingClientRect() : {
+                    bottom: window.innerHeight,
+                    top: 0
+                };
                 const spaceBelow = Math.min(window.innerHeight, contRect.bottom) - rect.bottom;
 
                 if (spaceBelow < 220 && (rect.top - contRect.top) > 200) {
@@ -1251,7 +1371,6 @@
             const indDropdown = document.getElementById(`indicator_dropdown_${idx}`);
             const indIdHidden = document.getElementById(`indicator_id_${idx}`);
             const indCodeHidden = document.getElementById(`indicator_code_${idx}`);
-            const unitInput = document.getElementById(`unit_${idx}`);
 
             attachCombobox(
                 indInput,
@@ -1269,7 +1388,7 @@
                                 return act.indicators.map(i => ({
                                     id: i.id,
                                     label: i.name,
-                                    sublabel: `Unit: ${i.unit || 'Units'}`,
+                                    sublabel: i.code || '',
                                     isRecommended: i.operating_unit_id === currentOuId,
                                     raw: i
                                 }));
@@ -1286,7 +1405,7 @@
                                     inds.push({
                                         id: i.id,
                                         label: i.name,
-                                        sublabel: `${a.name} · Unit: ${i.unit || 'Units'}`,
+                                        sublabel: `${a.name}${i.code ? ' · ' + i.code : ''}`,
                                         isRecommended: i.operating_unit_id === currentOuId,
                                         parentAct: a.name,
                                         parentSubProg: a.sub_program,
@@ -1319,8 +1438,7 @@
                 },
                 function(selected) {
                     indIdHidden.value = selected.id;
-                    indCodeHidden.value = selected.raw.code || '';
-                    if (unitInput) unitInput.value = selected.raw.unit || 'number';
+                    1 indCodeHidden.value = selected.raw.code || '';
 
                     const row = document.getElementById(`row_${idx}`);
                     syncAllHierarchies();
@@ -1334,18 +1452,15 @@
 
         function recalcRow(idx) {
             const annual = parseFloat(document.getElementById('annual_' + idx)?.value) || 0;
-
             const m = [];
             for (let i = 1; i <= 12; i++) {
                 m[i] = parseFloat(document.getElementById(`m${i}_${idx}`)?.value) || 0;
             }
-
             const q1 = m[1] + m[2] + m[3];
             const q2 = m[4] + m[5] + m[6];
             const q3 = m[7] + m[8] + m[9];
             const q4 = m[10] + m[11] + m[12];
             const total = q1 + q2 + q3 + q4;
-
             const bq1 = document.getElementById(`q1_badge_${idx}`);
             const bq2 = document.getElementById(`q2_badge_${idx}`);
             const bq3 = document.getElementById(`q3_badge_${idx}`);
@@ -1354,7 +1469,6 @@
             if (bq2) bq2.innerText = q2.toFixed(2);
             if (bq3) bq3.innerText = q3.toFixed(2);
             if (bq4) bq4.innerText = q4.toFixed(2);
-
             const balanceBadge = document.getElementById(`balance_badge_${idx}`);
             if (balanceBadge) {
                 const variance = Math.round((total - annual) * 100) / 100;
@@ -1373,17 +1487,14 @@
                         `⚠️ ${total.toFixed(0)} / ${annual.toFixed(0)} (${variance > 0 ? '+' : ''}${variance.toFixed(0)})`;
                 }
             }
-
             updateSummaryCounters();
         }
 
         function distributeEvenly(idx) {
             const annual = parseFloat(document.getElementById('annual_' + idx)?.value) || 0;
             if (annual <= 0) return;
-
             const base = Math.floor((annual / 12) * 100) / 100;
             const remainder = Math.round((annual - (base * 12)) * 100) / 100;
-
             for (let i = 1; i <= 12; i++) {
                 const val = (i === 12) ? (base + remainder) : base;
                 const input = document.getElementById(`m${i}_${idx}`);
@@ -1395,33 +1506,27 @@
         function distributeQuarterly(idx) {
             const annual = parseFloat(document.getElementById('annual_' + idx)?.value) || 0;
             if (annual <= 0) return;
-
             const base = Math.floor((annual / 4) * 100) / 100;
             const remainder = Math.round((annual - (base * 4)) * 100) / 100;
-
             for (let i = 1; i <= 12; i++) {
                 const input = document.getElementById(`m${i}_${idx}`);
                 if (input) input.value = '0.00';
             }
-
             document.getElementById(`m3_${idx}`).value = base.toFixed(2);
             document.getElementById(`m6_${idx}`).value = base.toFixed(2);
             document.getElementById(`m9_${idx}`).value = base.toFixed(2);
             document.getElementById(`m12_${idx}`).value = (base + remainder).toFixed(2);
-
             recalcRow(idx);
         }
 
         function removeSpreadsheetRow(idx) {
             const row = document.getElementById(`row_${idx}`);
             if (!row) return;
-
             const planId = row.getAttribute('data-plan-id');
             if (planId) {
                 if (!confirm('Are you sure you want to permanently delete this target plan row from the database?')) {
                     return;
                 }
-
                 fetch(`{{ url('bed2-plans') }}/${planId}`, {
                         method: 'DELETE',
                         headers: {
@@ -1458,7 +1563,6 @@
                 const annual = parseFloat(document.getElementById('annual_' + idx)?.value) || 0;
                 if (annual > 0) configuredCount++;
             });
-
             const summaryEl = document.getElementById('matrixSummaryBadge');
             if (summaryEl) summaryEl.innerText = `${rows.length} Commitments (${configuredCount} with Targets)`;
         }

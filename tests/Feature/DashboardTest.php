@@ -126,7 +126,6 @@ class DashboardTest extends TestCase
         $indicator = PerformanceIndicator::create([
             'pap_id' => $pap->id,
             'name' => 'Hectares surveyed',
-            'unit_of_measure' => 'hectares',
             'target_type' => 'cumulative',
             'is_active' => true,
         ]);
@@ -155,7 +154,6 @@ class DashboardTest extends TestCase
         $indicator = PerformanceIndicator::create([
             'pap_id' => $pap->id,
             'name' => 'Samples processed',
-            'unit_of_measure' => 'samples',
             'target_type' => 'cumulative',
             'is_active' => true,
         ]);
@@ -186,12 +184,11 @@ class DashboardTest extends TestCase
         $indicator = PerformanceIndicator::create([
             'pap_id' => $pap->id,
             'name' => 'Laboratories inspected',
-            'unit_of_measure' => 'laboratories',
             'target_type' => 'cumulative',
             'is_active' => true,
         ]);
 
-        Bed2Plan::create([
+        $plan = Bed2Plan::create([
             'operating_unit_id' => $this->cpmd->id,
             'pap_id' => $pap->id,
             'performance_indicator_id' => $indicator->id,
@@ -201,14 +198,41 @@ class DashboardTest extends TestCase
             'submitted_by' => $this->encoderUser->id,
         ]);
 
+        $secondIndicator = PerformanceIndicator::create([
+            'pap_id' => $pap->id,
+            'name' => 'Samples analyzed',
+            'target_type' => 'cumulative',
+            'is_active' => true,
+        ]);
+
+        $secondPlan = Bed2Plan::create([
+            'operating_unit_id' => $this->cpmd->id,
+            'pap_id' => $pap->id,
+            'performance_indicator_id' => $secondIndicator->id,
+            'year' => (int) date('Y'),
+            'annual_target' => 50,
+            'status' => 'returned',
+            'submitted_by' => $this->encoderUser->id,
+        ]);
+
         $response = $this->actingAs($this->encoderUser)->get(route('encoder.dashboard'));
 
         $response->assertOk();
         $response->assertSee('OU Accomplishment Encoding Desk');
         $response->assertSee('Crop Pest Management Division');
-        $response->assertSee('Laboratories inspected');
-        $response->assertSee('75.00');
-        $response->assertSee('Submit to Head');
+        $response->assertDontSee('Laboratories inspected');
+        $response->assertDontSee('Annual Target:');
+        $response->assertSee('Submit BED-2 to Head');
+        $response->assertSee('Open BED-2 Draft to Edit');
+        $response->assertSee('1 BED-2 Returned for Revision');
+        $response->assertSee(route('bed2-plans.batch-submit-head'), false);
+        $response->assertSee(route('bed2-plans.create', ['year' => (int) date('Y')]), false);
+        $response->assertDontSee('Edit Target');
+        $response->assertDontSee(route('bed2-plans.submit-head', $plan), false);
+        $response->assertDontSee(route('bed2-plans.submit-head', $secondPlan), false);
+        $this->assertSame(1, substr_count($response->getContent(), 'Submit BED-2 to Head'));
+        $this->assertSame(1, substr_count($response->getContent(), 'Open BED-2 Draft to Edit'));
+        $this->assertSame(1, substr_count($response->getContent(), 'px-2.5 py-0.5 rounded-full text-xs font-extrabold border'));
     }
 
     public function test_executive_dashboard_renders_strategic_overview_for_director(): void

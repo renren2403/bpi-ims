@@ -132,7 +132,7 @@
 
                     <form method="POST" action="{{ route('admin.paps.indicators.store', $pap) }}" class="space-y-4 text-xs">
                         @csrf
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block font-bold text-slate-700 uppercase tracking-wider mb-1.5">Indicator Code <span class="text-rose-500">*</span></label>
                                 <input type="text" name="code" value="{{ old('code') }}" placeholder="e.g. PI-01 or OO-1" required
@@ -145,11 +145,6 @@
                                     <option value="output" {{ old('type') == 'output' ? 'selected' : '' }}>Output Indicator</option>
                                     <option value="outcome" {{ old('type') == 'outcome' ? 'selected' : '' }}>Outcome Indicator</option>
                                 </select>
-                            </div>
-                            <div>
-                                <label class="block font-bold text-slate-700 uppercase tracking-wider mb-1.5">Unit of Measure <span class="text-rose-500">*</span></label>
-                                <input type="text" name="unit_of_measure" value="{{ old('unit_of_measure') }}" placeholder="e.g. Permits issued, % compliance" required
-                                    class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 text-xs font-semibold transition">
                             </div>
                         </div>
 
@@ -196,7 +191,6 @@
                                     <tr class="bg-slate-50/70 border-b border-slate-100 text-slate-500 font-extrabold uppercase tracking-wider">
                                         <th class="py-3 px-4">Code</th>
                                         <th class="py-3 px-4">Indicator Statement</th>
-                                        <th class="py-3 px-4">Unit</th>
                                         <th class="py-3 px-4">Type</th>
                                         <th class="py-3 px-4">Status</th>
                                         <th class="py-3 px-4 text-right">Actions</th>
@@ -210,9 +204,6 @@
                                             </td>
                                             <td class="py-3 px-4">
                                                 <p class="font-bold text-slate-900 leading-snug">{{ $indicator->name }}</p>
-                                            </td>
-                                            <td class="py-3 px-4">
-                                                <span class="font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">{{ $indicator->unit_of_measure }}</span>
                                             </td>
                                             <td class="py-3 px-4">
                                                 @if ($indicator->type === 'output')
@@ -280,7 +271,7 @@
             <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
                     <h3 class="text-sm font-black text-slate-900 uppercase tracking-wider">Edit Indicator</h3>
-                    <p class="text-xs text-slate-500">Update code, title, or measurement unit.</p>
+                    <p class="text-xs text-slate-500">Update code, type, or key indicator statement.</p>
                 </div>
                 <button type="button" onclick="closeEditIndicatorModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
             </div>
@@ -303,12 +294,6 @@
                             <option value="outcome">Outcome Indicator</option>
                         </select>
                     </div>
-                </div>
-
-                <div>
-                    <label class="block font-bold text-slate-700 uppercase tracking-wider mb-1.5">Unit of Measure <span class="text-rose-500">*</span></label>
-                    <input type="text" id="edit_unit" name="unit_of_measure" required
-                        class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 text-xs font-semibold transition">
                 </div>
 
                 <div>
@@ -344,7 +329,6 @@
             form.action = `/admin/indicators/${indicator.id}`;
             document.getElementById('edit_code').value = indicator.code;
             document.getElementById('edit_type').value = indicator.type;
-            document.getElementById('edit_unit').value = indicator.unit_of_measure;
             document.getElementById('edit_name').value = indicator.name;
             document.getElementById('edit_is_active').checked = Boolean(indicator.is_active);
             modal.classList.remove('hidden');

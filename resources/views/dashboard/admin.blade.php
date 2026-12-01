@@ -89,7 +89,7 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $approvedPlans }} <span
-                            class="text-base font-medium text-slate-400">/ {{ $totalPlans }} Plans</span></h3>
+                            class="text-base font-medium text-slate-400">/ {{ $totalPlans }} BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-lg">{{ $ousWithApprovedBed2 }} OUs Complete</span>
                         <span class="text-slate-400 font-medium">FY {{ $currentYear }} BED-2</span>
@@ -135,7 +135,7 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-amber-600 tracking-tight">{{ $pendingPmoPlans }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-lg">Awaiting Sign-off</span>
                         <a href="{{ route('bed2-plans.index') }}" class="text-emerald-700 font-bold hover:underline">Review &rarr;</a>

@@ -57,12 +57,12 @@
                 <div class="flex items-center gap-3 shrink-0">
                     <div class="text-right">
                         <p class="text-[10px] uppercase font-bold text-slate-400">Validation Queue</p>
-                        <p class="text-base font-extrabold text-amber-400">{{ $pendingPmoPlans->count() }} Plans Pending</p>
+                        <p class="text-base font-extrabold text-amber-400">{{ $pendingPmoBedCount }} BED-2 Pending</p>
                     </div>
                     <div class="w-px h-8 bg-white/20"></div>
                     <div class="text-right">
                         <p class="text-[10px] uppercase font-bold text-slate-400">Approved Baselines</p>
-                        <p class="text-base font-extrabold text-emerald-400">{{ $approvedPlansCount }} Plans</p>
+                        <p class="text-base font-extrabold text-emerald-400">{{ $approvedPlansCount }} BED-2</p>
                     </div>
                 </div>
             </div>
@@ -82,8 +82,8 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-amber-600 tracking-tight">{{ $pendingPmoPlans->count() }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                    <h3 class="text-3xl font-extrabold text-amber-600 tracking-tight">{{ $pendingPmoBedCount }} <span
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-lg">Chief Endorsed</span>
                         <a href="{{ route('bed2-plans.index') }}" class="text-emerald-700 font-bold hover:underline">Batch Sign-off &rarr;</a>
@@ -103,7 +103,7 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-emerald-600 tracking-tight">{{ $approvedPlansCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-lg">{{ $clearedOUsCount }} / {{ $totalOUs }} OUs</span>
                         <span class="text-slate-400">Approved Baseline</span>
@@ -124,7 +124,7 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-rose-600 tracking-tight">{{ $returnedPlansCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded-lg">Revision Required</span>
                         <span class="text-slate-400">With Divisions</span>

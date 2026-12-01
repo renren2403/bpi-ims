@@ -31,32 +31,26 @@
             </div>
         </div>
 
-        @if (session('status'))
-            <div class="p-4 rounded-2xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 flex items-center gap-2.5 shadow-sm">
-                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                </svg>
-                <span>{{ session('status') }}</span>
-            </div>
-        @endif
-
-        @if (session('error'))
-            <div class="p-4 rounded-2xl bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200 flex items-center gap-2.5 shadow-sm">
-                <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>{{ session('error') }}</span>
-            </div>
-        @endif
-
-        @if ($bed2Plan->isReturned() && $bed2Plan->remarks)
-            <div class="p-5 bg-rose-50 border border-rose-200 rounded-2xl text-xs space-y-1.5 shadow-sm">
+        @if ($bed2Plan->isReturned() && ($bed2Plan->remarks || $bed2Plan->comments->isNotEmpty()))
+            <div class="p-5 bg-rose-50 border border-rose-200 rounded-2xl text-xs space-y-2 shadow-sm">
                 <div class="flex items-center gap-2 text-rose-900 font-extrabold text-sm">
                     <span>⚠️ Returned for Revision</span>
                 </div>
-                <p class="text-rose-800 font-medium pl-6 leading-relaxed">
-                    {{ $bed2Plan->remarks }}
-                </p>
+                @if ($bed2Plan->remarks)
+                    <p class="text-rose-800 font-medium pl-6 leading-relaxed">
+                        {{ $bed2Plan->remarks }}
+                    </p>
+                @endif
+                @if ($bed2Plan->comments->isNotEmpty())
+                    <ul class="space-y-1.5 pl-6">
+                        @foreach ($bed2Plan->comments as $cellComment)
+                            <li class="text-xs font-semibold text-rose-900 flex items-start gap-2">
+                                <span class="px-2 py-0.5 rounded bg-rose-100 border border-rose-200 text-[10px] font-extrabold shrink-0">{{ $cellComment->cellLabel() }}</span>
+                                <span>{{ $cellComment->comment }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
             </div>
         @endif
 
@@ -156,8 +150,8 @@
                 </div>
 
                 <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-                    <p class="text-[10px] text-slate-400 uppercase font-extrabold tracking-wider">Unit of Measure & Type</p>
-                    <p class="font-bold text-emerald-800 mt-1 text-sm">{{ $bed2Plan->performanceIndicator?->unit_of_measure }}</p>
+                    <p class="text-[10px] text-slate-400 uppercase font-extrabold tracking-wider">Key Indicator &amp; Type</p>
+                    <p class="font-bold text-emerald-800 mt-1 text-sm">{{ $bed2Plan->performanceIndicator?->code ?? 'N/A' }}</p>
                     <p class="text-[10px] text-slate-400 uppercase font-semibold">Type: {{ $bed2Plan->performanceIndicator?->type }}</p>
                 </div>
             </div>
@@ -193,7 +187,6 @@
                     <div class="px-4 py-2 rounded-xl bg-slate-900 text-white flex items-center gap-3">
                         <span class="text-xs text-slate-300">Annual Target:</span>
                         <span class="text-lg font-black text-emerald-400">{{ number_format($bed2Plan->annual_target, 2) }}</span>
-                        <span class="text-xs text-slate-300 font-semibold">{{ $bed2Plan->performanceIndicator?->unit_of_measure }}</span>
                     </div>
                 </div>
             </div>
@@ -284,12 +277,14 @@
                     </a>
 
                     @if ($bed2Plan->isBalanced())
-                        <form method="POST" action="{{ route('bed2-plans.submit-head', $bed2Plan) }}" class="inline">
+                        <form method="POST" action="{{ route('bed2-plans.batch-submit-head') }}" class="inline">
                             @csrf
+                            <input type="hidden" name="year" value="{{ $bed2Plan->year }}">
+                            <input type="hidden" name="operating_unit_id" value="{{ $bed2Plan->operating_unit_id }}">
                             <button type="submit"
-                                onclick="return confirm('Submit this plan to Division Chief for review and endorsement?');"
+                                onclick="return confirm('Submit your FY {{ $bed2Plan->year }} BED-2 to Division Chief for review and endorsement?');"
                                 class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition">
-                                Submit to Division Chief &rarr;
+                                Submit BED-2 to Division Chief &rarr;
                             </button>
                         </form>
                     @else
@@ -319,8 +314,9 @@
                     <form method="POST" action="{{ route('bed2-plans.head-approve', $bed2Plan) }}" class="inline">
                         @csrf
                         <button type="submit"
+                            @if ($hasReviewComments ?? false) disabled title="Review comments are present. Clear all comments or return the BED-2 to encoder before endorsing to PMO." @endif
                             onclick="return confirm('Endorse this target plan to the PMO Administrator?');"
-                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition">
+                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed">
                             ✓ Endorse to PMO
                         </button>
                     </form>

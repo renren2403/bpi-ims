@@ -17,15 +17,6 @@
             @endif
         </div>
 
-        @if (session('status'))
-            <div class="p-4 rounded-2xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 flex items-center gap-2.5 shadow-sm">
-                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                </svg>
-                <span>{{ session('status') }}</span>
-            </div>
-        @endif
-
         @if ($errors->any())
             <div class="p-4 rounded-2xl bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200 space-y-1 shadow-sm">
                 <p class="font-extrabold">Please correct the following:</p>

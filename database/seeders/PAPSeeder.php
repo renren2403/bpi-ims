@@ -16,8 +16,8 @@ class PAPSeeder extends Seeder
                 'name' => 'Crop Pest Management and Surveillance',
                 'category' => 'Operations',
                 'indicators' => [
-                    ['code' => 'CPMD-IND-01', 'name' => 'Number of infested sites validated', 'unit_of_measure' => 'Sites', 'type' => 'output'],
-                    ['code' => 'CPMD-IND-02', 'name' => 'Number of planning workshops conducted', 'unit_of_measure' => 'Sessions', 'type' => 'output'],
+                    ['code' => 'CPMD-IND-01', 'name' => 'Number of infested sites validated', 'type' => 'output'],
+                    ['code' => 'CPMD-IND-02', 'name' => 'Number of planning workshops conducted', 'type' => 'output'],
                 ],
             ],
             [
@@ -25,7 +25,7 @@ class PAPSeeder extends Seeder
                 'name' => 'Plant Product Development & Technology Commercialization',
                 'category' => 'Operations',
                 'indicators' => [
-                    ['code' => 'PPD-IND-01', 'name' => 'Number of processed product technologies developed', 'unit_of_measure' => 'Technologies', 'type' => 'output'],
+                    ['code' => 'PPD-IND-01', 'name' => 'Number of processed product technologies developed', 'type' => 'output'],
                 ],
             ],
             [
@@ -33,7 +33,7 @@ class PAPSeeder extends Seeder
                 'name' => 'Seed Quality Assurance and Certification',
                 'category' => 'Operations',
                 'indicators' => [
-                    ['code' => 'NSQCS-IND-01', 'name' => 'Number of seed samples analyzed', 'unit_of_measure' => 'Samples', 'type' => 'output'],
+                    ['code' => 'NSQCS-IND-01', 'name' => 'Number of seed samples analyzed', 'type' => 'output'],
                 ],
             ],
         ];

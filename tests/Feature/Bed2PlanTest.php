@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\Bed2SubmittedToHeadMail;
 use App\Models\Bed2Plan;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
@@ -9,6 +10,7 @@ use App\Models\PerformanceIndicator;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class Bed2PlanTest extends TestCase
@@ -512,7 +514,6 @@ class Bed2PlanTest extends TestCase
                     'activity' => 'Issuance of Biosafety Permit',
                     'sub_activity' => '1. Receive and conduct of initial technical assessment of the application received prior to endorsement to Joint Assessment Group',
                     'indicator_name' => '6 GM applications assessed for sufficiency in substance and endorsement of communication letter',
-                    'unit_of_measure' => 'Applications',
                     'annual_target' => 6,
                     'm1_target' => 0,
                     'm2_target' => 0,
@@ -538,7 +539,6 @@ class Bed2PlanTest extends TestCase
             'activity' => 'Issuance of Biosafety Permit',
             'sub_activity' => '1. Receive and conduct of initial technical assessment of the application received prior to endorsement to Joint Assessment Group',
             'name' => '6 GM applications assessed for sufficiency in substance and endorsement of communication letter',
-            'unit_of_measure' => 'Applications',
         ]);
 
         $this->assertDatabaseHas('bed2_plans', [
@@ -601,7 +601,6 @@ class Bed2PlanTest extends TestCase
                     'sub_program' => 'Quality Assurance',
                     'sub_activity' => 'Purity and germination lab testing',
                     'indicator_name' => 'Number of seed lots tested and certified',
-                    'unit_of_measure' => 'seed lots',
                     'annual_target' => 120,
                     'm1_target' => 10,
                     'm2_target' => 10,
@@ -640,5 +639,207 @@ class Bed2PlanTest extends TestCase
             'q4_target' => 30,
             'status' => 'draft',
         ]);
+    }
+
+    public function test_submitting_plan_sends_email_to_division_chief_only_for_that_operating_unit(): void
+    {
+        Mail::fake();
+
+        $unit = OperatingUnit::factory()->create(['name' => 'Crop Pest Management Division', 'code' => 'CPMD']);
+        $otherUnit = OperatingUnit::factory()->create(['name' => 'Other Division', 'code' => 'OTHR']);
+
+        $head = $this->createUserWithRole('ou-head', [
+            'name' => 'Division Chief One',
+            'email' => 'chief@bpi.gov.ph',
+            'operating_unit_id' => $unit->id,
+            'is_active' => true,
+            'approval_status' => 'approved',
+        ]);
+        $inactiveHead = $this->createUserWithRole('ou-head', [
+            'email' => 'inactive-chief@bpi.gov.ph',
+            'operating_unit_id' => $unit->id,
+            'is_active' => false,
+            'approval_status' => 'approved',
+        ]);
+        $otherHead = $this->createUserWithRole('ou-head', [
+            'email' => 'other-chief@bpi.gov.ph',
+            'operating_unit_id' => $otherUnit->id,
+            'is_active' => true,
+            'approval_status' => 'approved',
+        ]);
+
+        $encoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $unit->id]);
+        $plan = Bed2Plan::factory()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'status' => 'draft',
+        ]);
+
+        $this->actingAs($encoder)
+            ->post(route('bed2-plans.submit-head', $plan))
+            ->assertRedirect();
+
+        Mail::assertQueued(Bed2SubmittedToHeadMail::class, function (Bed2SubmittedToHeadMail $mail) use ($head, $inactiveHead, $otherHead, $plan): bool {
+            return $mail->hasTo($head->email)
+                && ! $mail->hasTo($inactiveHead->email)
+                && ! $mail->hasTo($otherHead->email)
+                && $mail->bed2Plan?->is($plan);
+        });
+
+        $mailable = new Bed2SubmittedToHeadMail(
+            operatingUnit: $unit,
+            submittedBy: $encoder,
+            year: 2026,
+            planCount: 1,
+            totalAnnualTarget: 120,
+            bed2Plan: $plan,
+        );
+        $mailable->assertHasSubject('[BPI-IPMS Action Required] BED-2 Target Plan Submitted for Review (CPMD - FY 2026)');
+        $mailable->assertSeeInHtml('Crop Pest Management Division (CPMD)');
+        $mailable->assertSeeInHtml(route('bed2-plans.show', $plan));
+        $mailable->assertDontSeeInHtml('<code>', false);
+    }
+
+    public function test_batch_submitting_plans_sends_summary_email_to_division_chief(): void
+    {
+        Mail::fake();
+
+        $assignedChief = User::factory()->createOne([
+            'name' => 'Assigned Chief',
+            'email' => 'assigned-chief@bpi.gov.ph',
+            'is_active' => true,
+            'approval_status' => 'approved',
+        ]);
+        $unit = OperatingUnit::factory()->create([
+            'name' => 'Seed Quality Control Services',
+            'code' => 'NSQCS',
+            'division_chief_id' => $assignedChief->id,
+        ]);
+
+        $roleHead = $this->createUserWithRole('ou-head', [
+            'email' => 'role-head@bpi.gov.ph',
+            'operating_unit_id' => $unit->id,
+            'is_active' => true,
+            'approval_status' => 'approved',
+        ]);
+        $encoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $unit->id]);
+
+        Bed2Plan::factory()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'status' => 'draft',
+        ]);
+        Bed2Plan::factory()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'annual_target' => 240,
+            'q1_target' => 60,
+            'q2_target' => 60,
+            'q3_target' => 60,
+            'q4_target' => 60,
+            'm1_target' => 20,
+            'm2_target' => 20,
+            'm3_target' => 20,
+            'm4_target' => 20,
+            'm5_target' => 20,
+            'm6_target' => 20,
+            'm7_target' => 20,
+            'm8_target' => 20,
+            'm9_target' => 20,
+            'm10_target' => 20,
+            'm11_target' => 20,
+            'm12_target' => 20,
+            'status' => 'returned',
+        ]);
+
+        $this->actingAs($encoder)
+            ->post(route('bed2-plans.batch-submit-head'), ['year' => 2026])
+            ->assertRedirect();
+
+        Mail::assertQueued(Bed2SubmittedToHeadMail::class, 1);
+        Mail::assertQueued(Bed2SubmittedToHeadMail::class, function (Bed2SubmittedToHeadMail $mail) use ($assignedChief, $roleHead): bool {
+            return $mail->hasTo($assignedChief->email)
+                && $mail->hasTo($roleHead->email)
+                && $mail->planCount === 2
+                && $mail->totalAnnualTarget === 360.0
+                && $mail->bed2Plan === null;
+        });
+
+        $mailable = new Bed2SubmittedToHeadMail(
+            operatingUnit: $unit,
+            submittedBy: $encoder,
+            year: 2026,
+            planCount: 2,
+            totalAnnualTarget: 360.0,
+        );
+        $mailable->assertHasSubject('[BPI-IPMS Action Required] 2 BED-2 Target Plans Submitted for Review (NSQCS - FY 2026)');
+        $mailable->assertSeeInHtml(route('head.reviews.index', ['year' => 2026]));
+        $mailable->assertDontSeeInHtml('<code>', false);
+    }
+
+    public function test_bed2_index_shows_single_whole_bed_submit_button_instead_of_per_indicator_buttons(): void
+    {
+        $unit = OperatingUnit::factory()->create();
+        $encoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $unit->id]);
+
+        $planA = Bed2Plan::factory()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'annual_target' => 120,
+            'm1_target' => 10, 'm2_target' => 10, 'm3_target' => 10,
+            'm4_target' => 10, 'm5_target' => 10, 'm6_target' => 10,
+            'm7_target' => 10, 'm8_target' => 10, 'm9_target' => 10,
+            'm10_target' => 10, 'm11_target' => 10, 'm12_target' => 10,
+            'status' => 'returned',
+        ]);
+
+        $planB = Bed2Plan::factory()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'annual_target' => 240,
+            'm1_target' => 20, 'm2_target' => 20, 'm3_target' => 20,
+            'm4_target' => 20, 'm5_target' => 20, 'm6_target' => 20,
+            'm7_target' => 20, 'm8_target' => 20, 'm9_target' => 20,
+            'm10_target' => 20, 'm11_target' => 20, 'm12_target' => 20,
+            'status' => 'returned',
+        ]);
+
+        $response = $this->actingAs($encoder)->get(route('bed2-plans.index', ['year' => 2026]));
+
+        $response->assertOk();
+        $response->assertSee('Submit BED-2 to Chief');
+        $response->assertSee(route('bed2-plans.batch-submit-head'), false);
+        $response->assertDontSee(route('bed2-plans.submit-head', $planA), false);
+        $response->assertDontSee(route('bed2-plans.submit-head', $planB), false);
+        $this->assertSame(1, substr_count($response->getContent(), 'Submit BED-2 to Chief'));
+        $this->assertSame(1, $response->viewData('metrics')['total']);
+        $this->assertSame(1, $response->viewData('metrics')['returned']);
+    }
+
+    public function test_flash_status_renders_single_toast_notification_on_bed2_index(): void
+    {
+        $unit = OperatingUnit::factory()->create();
+        $encoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $unit->id]);
+
+        Bed2Plan::factory()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'annual_target' => 120,
+            'm1_target' => 10, 'm2_target' => 10, 'm3_target' => 10,
+            'm4_target' => 10, 'm5_target' => 10, 'm6_target' => 10,
+            'm7_target' => 10, 'm8_target' => 10, 'm9_target' => 10,
+            'm10_target' => 10, 'm11_target' => 10, 'm12_target' => 10,
+            'status' => 'draft',
+        ]);
+
+        $response = $this->actingAs($encoder)
+            ->from(route('bed2-plans.index', ['year' => 2026]))
+            ->followingRedirects()
+            ->post(route('bed2-plans.batch-submit-head'), ['year' => 2026]);
+
+        $response->assertOk();
+        $expectedMessage = '1 target indicators successfully submitted to Division Chief for review.';
+        $response->assertSee('appToastContainer');
+        $this->assertSame(1, substr_count($response->getContent(), $expectedMessage));
     }
 }

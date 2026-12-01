@@ -3,84 +3,113 @@
 namespace App\Http\Controllers\Head;
 
 use App\Http\Controllers\Controller;
+use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
+use App\Models\Bed2PlanComment;
 use App\Models\PAP;
 use App\Models\ReportingPeriod;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ReviewController extends Controller
 {
     /**
-     * Display the OU Head 'For Review' queue of division baseline submissions.
+     * Display the OU Head 'For Review' inbox listing whole BED-2 submissions per Fiscal Year.
      */
     public function index(Request $request): View
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = Auth::user();
         $operatingUnit = $user->operatingUnit;
 
-        $activeCycle = ReportingPeriod::where('is_active', true)
-            ->orWhere('status', 'open')
-            ->orderByDesc('is_active')
-            ->orderByDesc('year')
-            ->orderByDesc('month')
-            ->first();
-
-        $selectedYear = (int) $request->input('year', $activeCycle?->year ?? date('Y'));
+        $activeCycle = $this->resolveActiveCycle();
         $statusTab = $request->input('status', 'submitted_to_head');
+        $selectedYear = $request->filled('year') ? (int) $request->input('year') : null;
 
-        $baseQuery = Bed2Plan::with(['pap', 'performanceIndicator', 'submittedBy', 'headApprovedBy'])
-            ->where('year', $selectedYear);
+        $baseQuery = Bed2Plan::with(['submittedBy', 'headApprovedBy', 'pmoApprovedBy', 'comments'])
+            ->where('status', '!=', 'draft');
 
         if ($operatingUnit) {
             $baseQuery->where('operating_unit_id', $operatingUnit->id);
         }
 
-        // Metrics for tabs
+        // Counts BED-2 document submissions (unique OU + Year) across the review lifecycle
         $metrics = [
-            'pending' => (clone $baseQuery)->where('status', 'submitted_to_head')->count(),
-            'endorsed' => (clone $baseQuery)->where('status', 'head_approved')->count(),
-            'approved' => (clone $baseQuery)->where('status', 'approved')->count(),
-            'returned' => (clone $baseQuery)->where('status', 'returned')->count(),
-            'total' => (clone $baseQuery)->count(),
+            'pending' => Bed2Plan::countWholeSubmissions($baseQuery, 'submitted_to_head'),
+            'endorsed' => Bed2Plan::countWholeSubmissions($baseQuery, 'head_approved'),
+            'approved' => Bed2Plan::countWholeSubmissions($baseQuery, 'approved'),
+            'returned' => Bed2Plan::countWholeSubmissions($baseQuery, 'returned'),
+            'total' => Bed2Plan::countWholeSubmissions($baseQuery),
         ];
 
-        // Apply tab filtering
         $query = clone $baseQuery;
-        if ($statusTab === 'submitted_to_head') {
-            $query->where('status', 'submitted_to_head');
-        } elseif ($statusTab === 'head_approved') {
-            $query->where('status', 'head_approved');
-        } elseif ($statusTab === 'returned') {
-            $query->where('status', 'returned');
-        } elseif ($statusTab === 'approved') {
-            $query->where('status', 'approved');
+        if ($selectedYear !== null) {
+            $query->where('year', $selectedYear);
         }
 
-        if ($papFilter = $request->input('pap_id')) {
-            $query->where('pap_id', $papFilter);
+        if (in_array($statusTab, ['submitted_to_head', 'head_approved', 'approved', 'returned'], true)) {
+            $query->where('status', $statusTab);
         }
 
-        $plans = $query->latest()->paginate(15)->withQueryString();
+        /** @var Collection<int, Bed2Plan> $matchingPlans */
+        $matchingPlans = $query->orderByDesc('year')->orderByDesc('updated_at')->get();
 
-        $totalPendingTarget = (float) (clone $baseQuery)->where('status', 'submitted_to_head')->sum('annual_target');
+        $overallCommentsByYear = $operatingUnit
+            ? Bed2DraftComment::where('operating_unit_id', $operatingUnit->id)->get()->keyBy('year')
+            : collect();
 
-        $availableYears = Bed2Plan::select('year')
-            ->distinct()
-            ->orderByDesc('year')
-            ->pluck('year')
-            ->all();
+        // Group indicators into one clickable BED-2 document submission per Fiscal Year
+        $submissions = $matchingPlans
+            ->groupBy('year')
+            ->map(function (Collection $group, int|string $year) use ($statusTab, $overallCommentsByYear): object {
+                $latestItem = $group->sortByDesc('updated_at')->first();
+                $pendingCount = $group->where('status', 'submitted_to_head')->count();
+                $endorsedCount = $group->where('status', 'head_approved')->count();
+                $approvedCount = $group->where('status', 'approved')->count();
+                $returnedCount = $group->where('status', 'returned')->count();
+                $hasOverallComment = $overallCommentsByYear->has((int) $year);
 
-        if (empty($availableYears)) {
-            $availableYears = [(int) date('Y'), (int) date('Y') + 1];
-        } elseif (! in_array((int) date('Y'), $availableYears, true)) {
-            $availableYears[] = (int) date('Y');
-            rsort($availableYears);
-        }
+                $summaryStatus = match (true) {
+                    $statusTab === 'submitted_to_head' || $pendingCount > 0 => 'submitted_to_head',
+                    $statusTab === 'returned' || $returnedCount > 0 => 'returned',
+                    $statusTab === 'head_approved' || $endorsedCount > 0 => 'head_approved',
+                    $approvedCount > 0 => 'approved',
+                    default => 'submitted_to_head',
+                };
 
-        $paps = PAP::where('is_active', true)->orderBy('code')->get();
+                [$statusLabel, $statusBadgeClass] = match ($summaryStatus) {
+                    'submitted_to_head' => ['Pending Division Review', 'bg-amber-50 text-amber-800 border-amber-200'],
+                    'head_approved' => ['Endorsed to PMO', 'bg-indigo-50 text-indigo-800 border-indigo-200'],
+                    'approved' => ['Approved Official Baseline', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
+                    'returned' => ['Returned for Revision', 'bg-rose-50 text-rose-800 border-rose-200'],
+                    default => ['For Review', 'bg-slate-50 text-slate-700 border-slate-200'],
+                };
+
+                return (object) [
+                    'year' => (int) $year,
+                    'title' => "FY {$year} BED-2 Physical Target Plan",
+                    'indicator_count' => $group->count(),
+                    'pap_count' => $group->pluck('pap_id')->filter()->unique()->count(),
+                    'total_annual_target' => (float) $group->sum('annual_target'),
+                    'pending_count' => $pendingCount,
+                    'unbalanced_count' => $group->filter(fn (Bed2Plan $p): bool => ! $p->isBalanced())->count(),
+                    'comment_count' => $group->sum(fn (Bed2Plan $p): int => $p->comments->count()) + ($hasOverallComment ? 1 : 0),
+                    'has_overall_comment' => $hasOverallComment,
+                    'submitted_by' => $latestItem?->submittedBy?->name ?? 'Division Encoder',
+                    'updated_at' => $latestItem?->updated_at,
+                    'status' => $summaryStatus,
+                    'status_label' => $statusLabel,
+                    'status_badge_class' => $statusBadgeClass,
+                ];
+            })
+            ->values();
+
+        $availableYears = $this->resolveAvailableYears();
 
         return view('head.reviews.index', compact(
             'user',
@@ -89,10 +118,260 @@ class ReviewController extends Controller
             'selectedYear',
             'statusTab',
             'metrics',
+            'submissions',
+            'availableYears'
+        ));
+    }
+
+    /**
+     * Display the full BED-2 contents and whole-BED endorsement controls for a specific Fiscal Year.
+     */
+    public function show(Request $request, int $year): View
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $operatingUnit = $user->operatingUnit;
+        $activeCycle = $this->resolveActiveCycle();
+
+        $selectedYear = $year;
+        $statusTab = $request->input('status', 'submitted_to_head');
+
+        $baseQuery = Bed2Plan::with(['pap', 'performanceIndicator', 'submittedBy', 'headApprovedBy', 'comments.user'])
+            ->where('year', $selectedYear);
+
+        if ($operatingUnit) {
+            $baseQuery->where('operating_unit_id', $operatingUnit->id);
+        }
+
+        $metrics = [
+            'pending' => Bed2Plan::countWholeSubmissions($baseQuery, 'submitted_to_head'),
+            'endorsed' => Bed2Plan::countWholeSubmissions($baseQuery, 'head_approved'),
+            'approved' => Bed2Plan::countWholeSubmissions($baseQuery, 'approved'),
+            'returned' => Bed2Plan::countWholeSubmissions($baseQuery, 'returned'),
+            'total' => Bed2Plan::countWholeSubmissions($baseQuery),
+        ];
+
+        $query = clone $baseQuery;
+        if (in_array($statusTab, ['submitted_to_head', 'head_approved', 'returned', 'approved'], true)) {
+            $query->where('status', $statusTab);
+        }
+
+        if ($papFilter = $request->input('pap_id')) {
+            $query->where('pap_id', $papFilter);
+        }
+
+        $plans = $query->orderBy('pap_id')->orderBy('id')->paginate(200)->withQueryString();
+
+        $pendingPlans = (clone $baseQuery)->with('comments')->where('status', 'submitted_to_head')->get();
+        $pendingIndicatorCount = $pendingPlans->count();
+        $totalPendingTarget = (float) $pendingPlans->sum('annual_target');
+        $unbalancedPendingCount = $pendingPlans->filter(fn (Bed2Plan $plan): bool => ! $plan->isBalanced())->count();
+        $pendingCommentCount = $pendingPlans->sum(fn (Bed2Plan $plan): int => $plan->comments->count());
+
+        $overallComment = $operatingUnit
+            ? Bed2DraftComment::with('user')
+                ->where('operating_unit_id', $operatingUnit->id)
+                ->where('year', $selectedYear)
+                ->first()
+            : null;
+
+        $availableYears = $this->resolveAvailableYears();
+        $paps = PAP::where('is_active', true)->orderBy('code')->get();
+
+        return view('head.reviews.show', compact(
+            'user',
+            'operatingUnit',
+            'activeCycle',
+            'selectedYear',
+            'statusTab',
+            'metrics',
             'plans',
+            'overallComment',
+            'pendingIndicatorCount',
             'totalPendingTarget',
+            'unbalancedPendingCount',
+            'pendingCommentCount',
             'availableYears',
             'paps'
         ));
+    }
+
+    /**
+     * Save or update an individual cell comment on a BED-2 plan row.
+     */
+    public function saveComment(Request $request, Bed2Plan $bed2Plan): JsonResponse
+    {
+        $this->authorizeHeadUnitAccess($bed2Plan);
+
+        $validated = $request->validate([
+            'cell_key' => ['required', 'string', Rule::in(array_keys(Bed2PlanComment::CELL_LABELS))],
+            'comment' => ['required', 'string', 'max:1000'],
+        ]);
+
+        /** @var User $user */
+        $user = Auth::user();
+
+        $comment = Bed2PlanComment::updateOrCreate(
+            [
+                'bed2_plan_id' => $bed2Plan->id,
+                'cell_key' => $validated['cell_key'],
+            ],
+            [
+                'user_id' => $user->id,
+                'comment' => trim($validated['comment']),
+            ]
+        );
+        $comment->load('user');
+
+        return response()->json([
+            'success' => true,
+            'comment' => [
+                'id' => $comment->id,
+                'bed2_plan_id' => $comment->bed2_plan_id,
+                'cell_key' => $comment->cell_key,
+                'cell_label' => $comment->cellLabel(),
+                'comment' => $comment->comment,
+                'author' => $comment->user?->name ?? 'Division Chief',
+                'updated_at' => $comment->updated_at?->format('M d, Y g:i A'),
+            ],
+        ]);
+    }
+
+    /**
+     * Delete/resolve a cell comment on a BED-2 plan row.
+     */
+    public function deleteComment(Bed2Plan $bed2Plan, string $cellKey): JsonResponse
+    {
+        $this->authorizeHeadUnitAccess($bed2Plan);
+
+        if (! array_key_exists($cellKey, Bed2PlanComment::CELL_LABELS)) {
+            return response()->json(['success' => false, 'message' => 'Invalid cell key.'], 422);
+        }
+
+        Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
+            ->where('cell_key', $cellKey)
+            ->delete();
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Save or update the overall review comment for a Division's whole FY BED-2 draft.
+     */
+    public function saveOverallComment(Request $request, int $year): JsonResponse
+    {
+        $validated = $request->validate([
+            'comment' => ['required', 'string', 'max:2000'],
+            'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+        ]);
+
+        $ouId = $this->resolveAuthorizedUnitId($request->input('operating_unit_id'));
+        if (! $ouId) {
+            return response()->json(['success' => false, 'message' => 'Operating unit is required.'], 422);
+        }
+
+        /** @var User $user */
+        $user = Auth::user();
+
+        $overallComment = Bed2DraftComment::updateOrCreate(
+            [
+                'operating_unit_id' => $ouId,
+                'year' => $year,
+            ],
+            [
+                'user_id' => $user->id,
+                'comment' => trim($validated['comment']),
+            ]
+        );
+        $overallComment->load('user');
+
+        return response()->json([
+            'success' => true,
+            'overall_comment' => [
+                'id' => $overallComment->id,
+                'operating_unit_id' => $overallComment->operating_unit_id,
+                'year' => $overallComment->year,
+                'comment' => $overallComment->comment,
+                'author' => $overallComment->user?->name ?? 'Division Chief',
+                'updated_at' => $overallComment->updated_at?->format('M d, Y g:i A'),
+            ],
+        ]);
+    }
+
+    /**
+     * Clear/delete the overall review comment for a Division's whole FY BED-2 draft.
+     */
+    public function deleteOverallComment(Request $request, int $year): JsonResponse
+    {
+        $ouId = $this->resolveAuthorizedUnitId($request->input('operating_unit_id'));
+        if (! $ouId) {
+            return response()->json(['success' => false, 'message' => 'Operating unit is required.'], 422);
+        }
+
+        Bed2DraftComment::where('operating_unit_id', $ouId)
+            ->where('year', $year)
+            ->delete();
+
+        return response()->json(['success' => true]);
+    }
+
+    private function resolveAuthorizedUnitId(mixed $requestedOuId): ?int
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        if ($user->operating_unit_id) {
+            if ($requestedOuId !== null && (int) $requestedOuId !== (int) $user->operating_unit_id) {
+                abort(403, 'Unauthorized access to another Operating Unit BED-2 submission.');
+            }
+
+            return (int) $user->operating_unit_id;
+        }
+
+        return $requestedOuId ? (int) $requestedOuId : null;
+    }
+
+    private function authorizeHeadUnitAccess(Bed2Plan $bed2Plan): void
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        if ($user->operating_unit_id && $bed2Plan->operating_unit_id !== $user->operating_unit_id) {
+            abort(403, 'Unauthorized access to another Operating Unit target plan.');
+        }
+    }
+
+    private function resolveActiveCycle(): ?ReportingPeriod
+    {
+        return ReportingPeriod::where('is_active', true)
+            ->orWhere('status', 'open')
+            ->orderByDesc('is_active')
+            ->orderByDesc('year')
+            ->orderByDesc('month')
+            ->first();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function resolveAvailableYears(): array
+    {
+        $availableYears = Bed2Plan::select('year')
+            ->distinct()
+            ->orderByDesc('year')
+            ->pluck('year')
+            ->map(fn (mixed $y): int => (int) $y)
+            ->all();
+
+        $currentYear = (int) date('Y');
+        if (empty($availableYears)) {
+            return [$currentYear, $currentYear + 1];
+        }
+
+        if (! in_array($currentYear, $availableYears, true)) {
+            $availableYears[] = $currentYear;
+            rsort($availableYears);
+        }
+
+        return $availableYears;
     }
 }

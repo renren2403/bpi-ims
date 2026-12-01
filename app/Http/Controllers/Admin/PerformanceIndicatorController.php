@@ -18,14 +18,12 @@ class PerformanceIndicatorController extends Controller
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:500'],
-            'unit_of_measure' => ['required', 'string', 'max:100'],
             'type' => ['required', 'in:output,outcome'],
             'is_active' => ['boolean'],
         ]);
         $indicator = $pap->performanceIndicators()->create([
             'code' => strtoupper(trim($validated['code'])),
             'name' => trim($validated['name']),
-            'unit_of_measure' => trim($validated['unit_of_measure']),
             'type' => $validated['type'],
             'is_active' => $request->boolean('is_active', true),
         ]);
@@ -33,7 +31,7 @@ class PerformanceIndicatorController extends Controller
             AuditLog::record(
                 action: 'indicator.created',
                 auditable: $indicator,
-                newValues: $indicator->only(['pap_id', 'code', 'name', 'unit_of_measure', 'type']),
+                newValues: $indicator->only(['pap_id', 'code', 'name', 'type']),
                 request: $request
             );
         } catch (Throwable $e) {
@@ -49,15 +47,13 @@ class PerformanceIndicatorController extends Controller
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:500'],
-            'unit_of_measure' => ['required', 'string', 'max:100'],
             'type' => ['required', 'in:output,outcome'],
             'is_active' => ['boolean'],
         ]);
-        $oldValues = $indicator->only(['code', 'name', 'unit_of_measure', 'type', 'is_active']);
+        $oldValues = $indicator->only(['code', 'name', 'type', 'is_active']);
         $indicator->update([
             'code' => strtoupper(trim($validated['code'])),
             'name' => trim($validated['name']),
-            'unit_of_measure' => trim($validated['unit_of_measure']),
             'type' => $validated['type'],
             'is_active' => $request->boolean('is_active'),
         ]);
@@ -66,7 +62,7 @@ class PerformanceIndicatorController extends Controller
                 action: 'indicator.updated',
                 auditable: $indicator,
                 oldValues: $oldValues,
-                newValues: $indicator->only(['code', 'name', 'unit_of_measure', 'type', 'is_active']),
+                newValues: $indicator->only(['code', 'name', 'type', 'is_active']),
                 request: $request
             );
         } catch (Throwable $e) {
@@ -124,14 +120,12 @@ class PerformanceIndicatorController extends Controller
             'pap_id' => ['required', 'exists:paps,id'],
             'code' => ['required', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:500'],
-            'unit_of_measure' => ['required', 'string', 'max:100'],
             'type' => ['required', 'in:output,outcome'],
         ]);
         $indicator = PerformanceIndicator::create([
             'pap_id' => $validated['pap_id'],
             'code' => strtoupper(trim($validated['code'])),
             'name' => trim($validated['name']),
-            'unit_of_measure' => trim($validated['unit_of_measure']),
             'type' => $validated['type'],
             'is_active' => true,
         ]);
@@ -139,7 +133,7 @@ class PerformanceIndicatorController extends Controller
             AuditLog::record(
                 action: 'indicator.quick_created',
                 auditable: $indicator,
-                newValues: $indicator->only(['pap_id', 'code', 'name', 'unit_of_measure', 'type']),
+                newValues: $indicator->only(['pap_id', 'code', 'name', 'type']),
                 request: $request
             );
         } catch (Throwable $e) {

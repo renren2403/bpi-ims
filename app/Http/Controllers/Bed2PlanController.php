@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\Bed2SubmittedToHeadMail;
 use App\Models\AuditLog;
+use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
+use App\Models\Bed2PlanComment;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
@@ -12,7 +15,9 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -30,6 +35,7 @@ class Bed2PlanController extends Controller
             'submittedBy',
             'headApprovedBy',
             'pmoApprovedBy',
+            'comments.user',
         ]);
         // Role-based data isolation
         if (! $currentUser->can('bed2.manage_all_units') && ! $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up'])) {
@@ -64,12 +70,12 @@ class Bed2PlanController extends Controller
             $metricsQuery->where('operating_unit_id', $ouId);
         }
         $metrics = [
-            'total' => (clone $metricsQuery)->count(),
-            'approved' => (clone $metricsQuery)->where('status', 'approved')->count(),
-            'pending_head' => (clone $metricsQuery)->where('status', 'submitted_to_head')->count(),
-            'pending_pmo' => (clone $metricsQuery)->where('status', 'head_approved')->count(),
-            'draft' => (clone $metricsQuery)->where('status', 'draft')->count(),
-            'returned' => (clone $metricsQuery)->where('status', 'returned')->count(),
+            'total' => Bed2Plan::countWholeSubmissions($metricsQuery),
+            'approved' => Bed2Plan::countWholeSubmissions($metricsQuery, 'approved'),
+            'pending_head' => Bed2Plan::countWholeSubmissions($metricsQuery, 'submitted_to_head'),
+            'pending_pmo' => Bed2Plan::countWholeSubmissions($metricsQuery, 'head_approved'),
+            'draft' => Bed2Plan::countWholeSubmissions($metricsQuery, 'draft'),
+            'returned' => Bed2Plan::countWholeSubmissions($metricsQuery, 'returned'),
         ];
         $operatingUnits = OperatingUnit::coveredForReporting()->where('is_active', true)->orderBy('name')->get();
         $paps = PAP::where('is_active', true)->orderBy('code')->get();
@@ -85,7 +91,16 @@ class Bed2PlanController extends Controller
             rsort($availableYears);
         }
 
-        return view('bed2-plans.index', compact('plans', 'metrics', 'operatingUnits', 'paps', 'year', 'availableYears'));
+        $pendingHeadForComments = (clone $metricsQuery)
+            ->where('status', 'submitted_to_head')
+            ->with('comments')
+            ->get();
+        $scopedOuId = ($currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']))
+            ? ($request->filled('operating_unit_id') ? (int) $request->input('operating_unit_id') : null)
+            : $currentUser->operating_unit_id;
+        $hasPendingHeadComments = $this->hasPendingReviewComments($pendingHeadForComments, $scopedOuId, $year);
+
+        return view('bed2-plans.index', compact('plans', 'metrics', 'operatingUnits', 'paps', 'year', 'availableYears', 'hasPendingHeadComments'));
     }
 
     public function create(Request $request): View
@@ -112,11 +127,19 @@ class Bed2PlanController extends Controller
             ->filter()
             ->values()
             ->all();
-        $existingPlans = Bed2Plan::with(['performanceIndicator', 'pap'])
+        $existingPlans = Bed2Plan::with(['performanceIndicator', 'pap', 'comments.user'])
             ->where('operating_unit_id', $defaultOuId)
             ->where('year', $year)
+            ->orderBy('pap_id')
+            ->orderBy('id')
             ->get();
         $existingIndicatorIds = $existingPlans->pluck('performance_indicator_id')->all();
+        $overallComment = $defaultOuId
+            ? Bed2DraftComment::with('user')
+                ->where('operating_unit_id', $defaultOuId)
+                ->where('year', $year)
+                ->first()
+            : null;
 
         $catalog = $paps->map(function ($pap) {
             $activities = $pap->performanceIndicators
@@ -134,7 +157,6 @@ class Bed2PlanController extends Controller
                                 'id' => $ind->id,
                                 'code' => $ind->code,
                                 'name' => $ind->name,
-                                'unit' => $ind->unit_of_measure,
                                 'sub_activity' => $ind->sub_activity,
                                 'operating_unit_id' => $ind->operating_unit_id,
                             ];
@@ -164,7 +186,7 @@ class Bed2PlanController extends Controller
             ];
         })->values();
 
-        return view('bed2-plans.create', compact('operatingUnits', 'paps', 'defaultOuId', 'year', 'categories', 'existingPlans', 'existingIndicatorIds', 'catalog'));
+        return view('bed2-plans.create', compact('operatingUnits', 'paps', 'defaultOuId', 'year', 'categories', 'existingPlans', 'existingIndicatorIds', 'catalog', 'overallComment'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -190,7 +212,6 @@ class Bed2PlanController extends Controller
                 'plans.*.activity' => ['nullable', 'string', 'max:500'],
                 'plans.*.sub_activity' => ['nullable', 'string', 'max:1000'],
                 'plans.*.indicator_name' => ['nullable', 'string', 'max:1000'],
-                'plans.*.unit_of_measure' => ['nullable', 'string', 'max:100'],
                 'plans.*.indicator_type' => ['nullable', 'in:output,outcome'],
                 'plans.*.annual_target' => ['required', 'numeric', 'min:0'],
                 'plans.*.m1_target' => ['nullable', 'numeric', 'min:0'],
@@ -249,7 +270,6 @@ class Bed2PlanController extends Controller
                         'sub_activity' => $planData['sub_activity'] ?? null,
                         'code' => $indCode,
                         'name' => trim($planData['indicator_name'] ?? 'Key Indicator'),
-                        'unit_of_measure' => trim($planData['unit_of_measure'] ?? 'Units'),
                         'type' => $planData['indicator_type'] ?? 'output',
                         'is_active' => true,
                     ]);
@@ -269,9 +289,6 @@ class Bed2PlanController extends Controller
                         }
                         if (! empty($planData['indicator_name'])) {
                             $indUpdates['name'] = trim($planData['indicator_name']);
-                        }
-                        if (! empty($planData['unit_of_measure'])) {
-                            $indUpdates['unit_of_measure'] = trim($planData['unit_of_measure']);
                         }
                         if (! empty($indUpdates)) {
                             $indicator->update($indUpdates);
@@ -421,9 +438,12 @@ class Bed2PlanController extends Controller
             'submittedBy',
             'headApprovedBy',
             'pmoApprovedBy',
+            'comments.user',
         ]);
 
-        return view('bed2-plans.show', compact('bed2Plan'));
+        $hasReviewComments = $this->hasPendingReviewComments(collect([$bed2Plan]));
+
+        return view('bed2-plans.show', compact('bed2Plan', 'hasReviewComments'));
     }
 
     /**
@@ -432,7 +452,7 @@ class Bed2PlanController extends Controller
     public function edit(Bed2Plan $bed2Plan): View
     {
         $this->authorizeEdit($bed2Plan);
-        $bed2Plan->load(['operatingUnit', 'pap', 'performanceIndicator']);
+        $bed2Plan->load(['operatingUnit', 'pap', 'performanceIndicator', 'comments.user']);
 
         return view('bed2-plans.edit', compact('bed2Plan'));
     }
@@ -592,9 +612,11 @@ class Bed2PlanController extends Controller
 
             return back()->with('error', "Cannot submit plan: Monthly targets do not balance with the annual commitment ({$detail}). Please edit targets so monthly totals equal annual target.");
         }
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
         $bed2Plan->update([
             'status' => 'submitted_to_head',
-            'submitted_by' => Auth::id(),
+            'submitted_by' => $currentUser->id,
         ]);
         try {
             AuditLog::record(
@@ -605,6 +627,18 @@ class Bed2PlanController extends Controller
             );
         } catch (Throwable $e) {
             report($e);
+        }
+
+        $bed2Plan->loadMissing(['operatingUnit.divisionChief', 'pap', 'performanceIndicator']);
+        if ($bed2Plan->operatingUnit) {
+            $this->notifyDivisionChiefsOfSubmission(
+                operatingUnit: $bed2Plan->operatingUnit,
+                submittedBy: $currentUser,
+                year: (int) $bed2Plan->year,
+                planCount: 1,
+                totalAnnualTarget: (float) $bed2Plan->annual_target,
+                bed2Plan: $bed2Plan
+            );
         }
 
         return back()->with('status', 'Target plan submitted to Division Chief for endorsement.');
@@ -632,6 +666,10 @@ class Bed2PlanController extends Controller
 
         if (! $bed2Plan->isBalanced()) {
             return back()->with('error', 'Cannot endorse plan to PMO: Target allocation is unbalanced. Please return it to encoder for revision.');
+        }
+
+        if ($this->hasPendingReviewComments(collect([$bed2Plan]))) {
+            return back()->with('error', 'Cannot endorse plan to PMO: Review comments are present. Clear all comments or return the BED-2 to encoder for revision.');
         }
 
         $bed2Plan->update([
@@ -875,6 +913,17 @@ class Bed2PlanController extends Controller
             report($e);
         }
 
+        $operatingUnit = $ouId ? OperatingUnit::with('divisionChief')->find($ouId) : null;
+        if ($operatingUnit) {
+            $this->notifyDivisionChiefsOfSubmission(
+                operatingUnit: $operatingUnit,
+                submittedBy: $currentUser,
+                year: $year,
+                planCount: $plans->count(),
+                totalAnnualTarget: (float) $plans->sum('annual_target')
+            );
+        }
+
         return back()->with('status', "{$plans->count()} target indicators successfully submitted to Division Chief for review.");
     }
 
@@ -910,13 +959,16 @@ class Bed2PlanController extends Controller
         if (! empty($validated['plan_ids'])) {
             $query->whereIn('id', $validated['plan_ids']);
         }
-        $plans = $query->get();
+        $plans = $query->with('comments')->get();
         if ($plans->isEmpty()) {
             return back()->with('error', 'No plans pending division review found to endorse.');
         }
         $unbalancedPlans = $plans->filter(fn (Bed2Plan $p) => ! $p->isBalanced());
         if ($unbalancedPlans->isNotEmpty()) {
             return back()->with('error', "Cannot endorse plans to PMO: {$unbalancedPlans->count()} plan(s) are unbalanced.");
+        }
+        if ($this->hasPendingReviewComments($plans, $ouId, $year)) {
+            return back()->with('error', 'Cannot endorse BED-2 to PMO: Review comments are present. Clear all comments or return the BED-2 to division encoders for revision.');
         }
 
         foreach ($plans as $plan) {
@@ -999,7 +1051,7 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'year' => ['nullable', 'integer'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
-            'remarks' => ['required', 'string', 'max:1000'],
+            'remarks' => ['nullable', 'string', 'max:1000'],
             'plan_ids' => ['nullable', 'array'],
             'plan_ids.*' => ['integer', 'exists:bed2_plans,id'],
         ]);
@@ -1009,8 +1061,10 @@ class Bed2PlanController extends Controller
             ? (int) $validated['operating_unit_id']
             : $currentUser->operating_unit_id;
         $stage = $currentUser->hasRole('ou-head') ? 'Division Chief' : 'PMO';
-        $remarks = "Returned by {$stage}: {$validated['remarks']}";
-        $query = Bed2Plan::whereIn('status', ['submitted_to_head', 'head_approved']);
+        $rawRemarks = trim((string) ($validated['remarks'] ?? ''));
+        $remarks = $rawRemarks !== '' ? "Returned by {$stage}: {$rawRemarks}" : null;
+
+        $query = Bed2Plan::with('comments')->whereIn('status', ['submitted_to_head', 'head_approved']);
         if ($ouId) {
             $query->where('operating_unit_id', $ouId);
         }
@@ -1024,6 +1078,33 @@ class Bed2PlanController extends Controller
         if ($plans->isEmpty()) {
             return back()->with('error', 'No pending plans found to return for this operating unit.');
         }
+
+        $hasCellComments = $plans->contains(fn (Bed2Plan $plan): bool => $plan->comments->isNotEmpty());
+        $effectiveOuId = $ouId ?: $plans->first()?->operating_unit_id;
+        $effectiveYear = $year ?: $plans->first()?->year;
+        $hasOverallComment = ($effectiveOuId && $effectiveYear)
+            ? Bed2DraftComment::where('operating_unit_id', $effectiveOuId)
+                ->where('year', $effectiveYear)
+                ->exists()
+            : false;
+
+        if ($remarks === null && ! $hasCellComments && ! $hasOverallComment) {
+            return back()->with('error', 'Please add at least one cell comment, an overall draft comment, or an overall revision remark before returning.');
+        }
+
+        if ($rawRemarks !== '' && $effectiveOuId && $effectiveYear) {
+            Bed2DraftComment::updateOrCreate(
+                [
+                    'operating_unit_id' => $effectiveOuId,
+                    'year' => $effectiveYear,
+                ],
+                [
+                    'user_id' => $currentUser->id,
+                    'comment' => $rawRemarks,
+                ]
+            );
+        }
+
         foreach ($plans as $plan) {
             $plan->update([
                 'status' => 'returned',
@@ -1137,7 +1218,6 @@ class Bed2PlanController extends Controller
                 'Indicator Code',
                 'Key Performance Indicator',
                 'Type',
-                'Unit of Measure',
                 'Jan',
                 'Feb',
                 'Mar',
@@ -1169,7 +1249,6 @@ class Bed2PlanController extends Controller
                     $plan->performanceIndicator?->code,
                     $plan->performanceIndicator?->name,
                     strtoupper($plan->performanceIndicator?->type ?? 'OUTPUT'),
-                    $plan->performanceIndicator?->unit_of_measure,
                     $plan->m1_target,
                     $plan->m2_target,
                     $plan->m3_target,
@@ -1197,6 +1276,41 @@ class Bed2PlanController extends Controller
         return response()->stream($callback, 200, $headers);
     }
 
+    /**
+     * Determine whether any submitted plan or its OU/Year draft has active review comments.
+     *
+     * @param  Collection<int, Bed2Plan>  $plans
+     */
+    private function hasPendingReviewComments(Collection $plans, ?int $ouId = null, ?int $year = null): bool
+    {
+        $planIds = $plans->pluck('id')->filter()->values();
+        if ($planIds->isNotEmpty() && Bed2PlanComment::whereIn('bed2_plan_id', $planIds)->exists()) {
+            return true;
+        }
+
+        $pairs = $plans->map(fn (Bed2Plan $plan): array => [
+            'operating_unit_id' => (int) $plan->operating_unit_id,
+            'year' => (int) $plan->year,
+        ]);
+
+        if ($ouId && $year) {
+            $pairs->push([
+                'operating_unit_id' => $ouId,
+                'year' => $year,
+            ]);
+        }
+
+        foreach ($pairs->unique(fn (array $pair): string => "{$pair['operating_unit_id']}:{$pair['year']}") as $pair) {
+            if (Bed2DraftComment::where('operating_unit_id', $pair['operating_unit_id'])
+                ->where('year', $pair['year'])
+                ->exists()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function authorizeView(Bed2Plan $bed2Plan): void
     {
         /** @var User $user */
@@ -1222,6 +1336,48 @@ class Bed2PlanController extends Controller
         }
         if ($bed2Plan->operating_unit_id !== $user->operating_unit_id) {
             abort(403, 'Unauthorized modification to another Operating Unit target plan.');
+        }
+    }
+
+    /**
+     * Email active Division Chief / OU Head users when BED-2 plan(s) are submitted for endorsement.
+     */
+    private function notifyDivisionChiefsOfSubmission(
+        OperatingUnit $operatingUnit,
+        User $submittedBy,
+        int $year,
+        int $planCount,
+        float $totalAnnualTarget,
+        ?Bed2Plan $bed2Plan = null
+    ): void {
+        try {
+            $operatingUnit->loadMissing('divisionChief');
+
+            $emails = User::role('ou-head')
+                ->where('operating_unit_id', $operatingUnit->id)
+                ->where('is_active', true)
+                ->where('approval_status', 'approved')
+                ->pluck('email');
+
+            $chief = $operatingUnit->divisionChief;
+            if ($chief && $chief->is_active && ($chief->approval_status ?? 'approved') === 'approved' && ! empty($chief->email)) {
+                $emails->push($chief->email);
+            }
+
+            $recipients = $emails->filter()->unique()->values()->all();
+
+            if (! empty($recipients)) {
+                Mail::to($recipients)->send(new Bed2SubmittedToHeadMail(
+                    operatingUnit: $operatingUnit,
+                    submittedBy: $submittedBy,
+                    year: $year,
+                    planCount: $planCount,
+                    totalAnnualTarget: $totalAnnualTarget,
+                    bed2Plan: $bed2Plan,
+                ));
+            }
+        } catch (Throwable $e) {
+            report($e);
         }
     }
 }

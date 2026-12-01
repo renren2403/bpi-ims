@@ -14,7 +14,7 @@
             $selectedOu = $selectedOuId ? $operatingUnits->firstWhere('id', $selectedOuId) : null;
             $currentStatus = request('status', '');
             $showOuColumn = ! $selectedOu;
-            $tableColspan = $showOuColumn ? 10 : 9;
+            $tableColspan = $showOuColumn ? 9 : 8;
         @endphp
 
         <!-- 1. Compact Header & Action Controls -->
@@ -46,12 +46,12 @@
                         <input type="hidden" name="year" value="{{ $year }}">
                         <input type="hidden" name="operating_unit_id" value="{{ $user->operating_unit_id }}">
                         <button type="submit"
-                            onclick="return confirm('Submit all {{ $metrics['draft'] + $metrics['returned'] }} draft targets to Division Chief for review?');"
+                            onclick="return confirm('Submit your FY {{ $year }} BED-2 ({{ $metrics['draft'] + $metrics['returned'] }} indicator(s)) to Division Chief for review?');"
                             class="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
                             </svg>
-                            <span>Submit to Chief ({{ $metrics['draft'] + $metrics['returned'] }})</span>
+                            <span>Submit BED-2 to Chief</span>
                         </button>
                     </form>
                 @endif
@@ -63,12 +63,13 @@
                         <input type="hidden" name="year" value="{{ $year }}">
                         <input type="hidden" name="operating_unit_id" value="{{ $user->operating_unit_id }}">
                         <button type="submit"
-                            onclick="return confirm('Endorse all {{ $metrics['pending_head'] }} target plans to PMO for final validation?');"
-                            class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5">
+                            @if ($hasPendingHeadComments ?? false) disabled title="Review comments are present. Return the BED-2 for revision or clear comments before endorsing to PMO." @endif
+                            onclick="return confirm('Endorse this FY {{ $year }} BED-2 to PMO for final validation?');"
+                            class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
-                            <span>Endorse to PMO ({{ $metrics['pending_head'] }})</span>
+                            <span>Endorse BED-2 to PMO</span>
                         </button>
                     </form>
 
@@ -160,24 +161,6 @@
                 @endcan
             </div>
         </div>
-
-        @if (session('status'))
-            <div class="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 flex items-center gap-2 shadow-2xs">
-                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                </svg>
-                <span>{{ session('status') }}</span>
-            </div>
-        @endif
-
-        @if (session('error'))
-            <div class="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200 flex items-center gap-2 shadow-2xs">
-                <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>{{ session('error') }}</span>
-            </div>
-        @endif
 
         <!-- 2. Sleek Compact KPI Toolbar Strip -->
         <div class="flex items-center gap-2 flex-wrap">
@@ -321,7 +304,6 @@
                                 <th rowspan="2" class="py-2 px-3 border-r border-slate-200 min-w-[90px] w-[90px] align-middle">Operating Unit</th>
                             @endif
                             <th rowspan="2" class="py-2 px-3 border-r border-slate-200 min-w-[340px] align-middle">PAP &amp; Performance Indicator</th>
-                            <th rowspan="2" class="py-2 px-2 text-center border-r border-slate-200 min-w-[70px] w-[70px] align-middle">Unit</th>
                             <th rowspan="2" class="py-2 px-3 text-right border-r border-slate-300 min-w-[105px] w-[105px] bg-amber-50/40 text-amber-950 align-middle">Annual Target</th>
                             <th colspan="4" class="py-1 px-2 text-center border-r border-slate-300 bg-slate-100/70 text-slate-700 text-[9.5px] tracking-widest font-black">
                                 Quarterly Breakdown
@@ -362,6 +344,17 @@
                                     $activity = trim($prefix);
                                     $displayName = trim($rest);
                                 }
+
+                                $planCellComments = $plan->commentsByCell();
+                                $programCellComment = $planCellComments->get('program');
+                                $activityCellComment = $planCellComments->get('activity');
+                                $subActivityCellComment = $planCellComments->get('sub_activity');
+                                $indCellComment = $planCellComments->get('indicator');
+                                $annualCellComment = $planCellComments->get('annual_target');
+                                $q1CellComment = $planCellComments->get('q1_target');
+                                $q2CellComment = $planCellComments->get('q2_target');
+                                $q3CellComment = $planCellComments->get('q3_target');
+                                $q4CellComment = $planCellComments->get('q4_target');
                             @endphp
 
                             {{-- 1. Program / PAP Hierarchy Row (Individual cells with column borders throughout) --}}
@@ -378,7 +371,11 @@
                                     @endif
 
                                     <!-- Col 2: Program Title -->
-                                    <td class="py-1.5 px-3 border-r border-slate-200 {{ $showOuColumn ? '' : 'border-l-[3px] border-l-purple-600' }} align-middle">
+                                    <td class="relative py-1.5 px-3 border-r border-slate-200 {{ $showOuColumn ? '' : 'border-l-[3px] border-l-purple-600' }} {{ $programCellComment ? 'bg-rose-50/40' : '' }} align-middle"
+                                        @if ($programCellComment) title="{{ $programCellComment->comment }}" @endif>
+                                        @if ($programCellComment)
+                                            <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                        @endif
                                         <div class="flex items-center gap-2">
                                             <span class="w-1.5 h-1.5 rounded-full bg-purple-600 shrink-0"></span>
                                             <span class="px-1.5 py-0.2 rounded text-[9px] font-black bg-purple-100 text-purple-800 border border-purple-200/80 uppercase tracking-wider">
@@ -388,11 +385,15 @@
                                                 {{ $categoryTitle }}
                                             </span>
                                         </div>
+                                        @if ($programCellComment)
+                                            <div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200 mt-1 flex items-start gap-1">
+                                                <span class="shrink-0">💬</span>
+                                                <span class="font-semibold">{{ $programCellComment->comment }}</span>
+                                            </div>
+                                        @endif
                                     </td>
 
-                                    <!-- Col 3: Unit (Empty cell with border) -->
-                                    <td class="py-1 px-2 border-r border-slate-200 bg-slate-100/60"></td>
-                                    <!-- Col 4: Annual Target (Empty cell with border) -->
+                                    <!-- Col 3: Annual Target (Empty cell with border) -->
                                     <td class="py-1 px-3 border-r border-slate-300 bg-amber-50/20"></td>
                                     <!-- Col 5: Q1 (Empty cell with border) -->
                                     <td class="py-1 px-2 border-r border-slate-200 bg-emerald-50/25"></td>
@@ -422,7 +423,11 @@
                                     @endif
 
                                     <!-- Col 2: Activity Title -->
-                                    <td class="py-1.5 px-3 border-r border-slate-200 {{ $showOuColumn ? '' : 'border-l-[3px] border-l-indigo-500' }} align-middle">
+                                    <td class="relative py-1.5 px-3 border-r border-slate-200 {{ $showOuColumn ? '' : 'border-l-[3px] border-l-indigo-500' }} {{ $activityCellComment ? 'bg-rose-50/40' : '' }} align-middle"
+                                        @if ($activityCellComment) title="{{ $activityCellComment->comment }}" @endif>
+                                        @if ($activityCellComment)
+                                            <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                        @endif
                                         <div class="flex items-center gap-2">
                                             <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>
                                             <span class="px-1.5 py-0.2 rounded text-[9px] font-black bg-indigo-100 text-indigo-800 border border-indigo-200/80 uppercase tracking-wider">
@@ -432,11 +437,15 @@
                                                 {{ $activity }}
                                             </span>
                                         </div>
+                                        @if ($activityCellComment)
+                                            <div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200 mt-1 flex items-start gap-1">
+                                                <span class="shrink-0">💬</span>
+                                                <span class="font-semibold">{{ $activityCellComment->comment }}</span>
+                                            </div>
+                                        @endif
                                     </td>
 
-                                    <!-- Col 3: Unit (Empty cell with border) -->
-                                    <td class="py-1 px-2 border-r border-slate-200 bg-indigo-50/20"></td>
-                                    <!-- Col 4: Annual Target (Empty cell with border) -->
+                                    <!-- Col 3: Annual Target (Empty cell with border) -->
                                     <td class="py-1 px-3 border-r border-slate-300 bg-amber-50/15"></td>
                                     <!-- Col 5: Q1 (Empty cell with border) -->
                                     <td class="py-1 px-2 border-r border-slate-200 bg-emerald-50/20"></td>
@@ -465,7 +474,11 @@
                                     @endif
 
                                     <!-- Col 2: Sub-activity Title -->
-                                    <td class="py-1 px-3 border-r border-slate-200 {{ $showOuColumn ? '' : 'border-l-[3px] border-l-amber-500' }} align-middle">
+                                    <td class="relative py-1 px-3 border-r border-slate-200 {{ $showOuColumn ? '' : 'border-l-[3px] border-l-amber-500' }} {{ $subActivityCellComment ? 'bg-rose-50/40' : '' }} align-middle"
+                                        @if ($subActivityCellComment) title="{{ $subActivityCellComment->comment }}" @endif>
+                                        @if ($subActivityCellComment)
+                                            <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                        @endif
                                         <div class="flex items-center gap-2">
                                             <span class="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>
                                             <span class="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 border border-amber-200/80 uppercase tracking-wider">
@@ -475,11 +488,15 @@
                                                 {{ $subProgram }}
                                             </span>
                                         </div>
+                                        @if ($subActivityCellComment)
+                                            <div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200 mt-1 flex items-start gap-1">
+                                                <span class="shrink-0">💬</span>
+                                                <span class="font-semibold">{{ $subActivityCellComment->comment }}</span>
+                                            </div>
+                                        @endif
                                     </td>
 
-                                    <!-- Col 3: Unit (Empty cell with border) -->
-                                    <td class="py-1 px-2 border-r border-slate-200 bg-amber-50/15"></td>
-                                    <!-- Col 4: Annual Target (Empty cell with border) -->
+                                    <!-- Col 3: Annual Target (Empty cell with border) -->
                                     <td class="py-1 px-3 border-r border-slate-300 bg-amber-50/10"></td>
                                     <!-- Col 5: Q1 (Empty cell with border) -->
                                     <td class="py-1 px-2 border-r border-slate-200 bg-emerald-50/15"></td>
@@ -508,8 +525,12 @@
                                 @endif
 
                                 <!-- Col 2: PAP & Performance Indicator -->
-                                <td class="py-2.5 px-3 max-w-sm align-middle border-r border-slate-200">
-                                    <div class="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                                <td class="relative py-2.5 px-3 max-w-sm align-middle border-r border-slate-200 {{ $indCellComment ? 'bg-rose-50/40' : '' }}"
+                                    @if ($indCellComment) title="{{ $indCellComment->comment }}" @endif>
+                                    @if ($indCellComment)
+                                        <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                    @endif
+                                    <div class="flex items-center gap-1.5 mb-1 flex-wrap">
                                         <span class="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider {{ $plan->performanceIndicator?->type === 'outcome' ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-sky-100 text-sky-800 border border-sky-200' }}">
                                             {{ $plan->performanceIndicator?->type ?? 'Output' }}
                                         </span>
@@ -534,44 +555,79 @@
                                         </p>
                                     @endif
 
+                                    @if ($indCellComment)
+                                        <div class="text-[10px] text-rose-800 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 mt-1 flex items-start gap-1">
+                                            <span class="shrink-0">💬</span>
+                                            <span class="font-semibold">{{ $indCellComment->comment }}</span>
+                                        </div>
+                                    @endif
+
                                     @if ($plan->remarks)
                                         <div class="text-[10px] text-rose-700 bg-rose-50/80 px-2 py-1 rounded-lg border border-rose-200/70 mt-1 flex items-start gap-1">
-                                            <span class="shrink-0">💬</span>
+                                            <span class="shrink-0">📝</span>
                                             <span class="italic font-medium">{{ $plan->remarks }}</span>
                                         </div>
                                     @endif
                                 </td>
 
-                                <!-- Col 3: Unit -->
-                                <td class="py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200">
-                                    <span class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-slate-100 text-slate-700 border border-slate-200/70 inline-block">
-                                        {{ $plan->performanceIndicator?->unit_of_measure ?? $plan->unit_of_measure ?? 'Units' }}
-                                    </span>
-                                </td>
-
-                                <!-- Col 4: Annual Target -->
-                                <td class="py-2.5 px-3 text-right align-middle whitespace-nowrap border-r border-slate-200 font-mono font-black text-slate-900 bg-amber-50/30 text-xs">
-                                    {{ number_format($plan->annual_target, 2) }}
+                                <!-- Col 3: Annual Target -->
+                                <td class="relative py-2.5 px-3 text-right align-middle whitespace-nowrap border-r border-slate-200 font-mono font-black text-slate-900 text-xs {{ $annualCellComment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-amber-50/30' }}"
+                                    @if ($annualCellComment) title="{{ $annualCellComment->comment }}" @endif>
+                                    @if ($annualCellComment)
+                                        <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                    @endif
+                                    <span>{{ number_format($plan->annual_target, 2) }}</span>
+                                    @if ($annualCellComment)
+                                        <span class="block text-[9px] font-sans font-bold text-rose-700 truncate max-w-[95px]">💬 {{ $annualCellComment->comment }}</span>
+                                    @endif
                                 </td>
 
                                 <!-- Col 5: Q1 Target -->
-                                <td class="py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200 font-mono font-semibold text-slate-800 bg-emerald-50/15 text-xs">
-                                    {{ number_format($plan->q1_target, 0) }}
+                                <td class="relative py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200 font-mono font-semibold text-slate-800 text-xs {{ $q1CellComment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-emerald-50/15' }}"
+                                    @if ($q1CellComment) title="{{ $q1CellComment->comment }}" @endif>
+                                    @if ($q1CellComment)
+                                        <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                    @endif
+                                    <span>{{ number_format($plan->q1_target, 0) }}</span>
+                                    @if ($q1CellComment)
+                                        <span class="block text-[9px] font-sans font-bold text-rose-700 truncate max-w-[65px]">💬 {{ $q1CellComment->comment }}</span>
+                                    @endif
                                 </td>
 
                                 <!-- Col 6: Q2 Target -->
-                                <td class="py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200 font-mono font-semibold text-slate-800 bg-sky-50/15 text-xs">
-                                    {{ number_format($plan->q2_target, 0) }}
+                                <td class="relative py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200 font-mono font-semibold text-slate-800 text-xs {{ $q2CellComment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-sky-50/15' }}"
+                                    @if ($q2CellComment) title="{{ $q2CellComment->comment }}" @endif>
+                                    @if ($q2CellComment)
+                                        <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                    @endif
+                                    <span>{{ number_format($plan->q2_target, 0) }}</span>
+                                    @if ($q2CellComment)
+                                        <span class="block text-[9px] font-sans font-bold text-rose-700 truncate max-w-[65px]">💬 {{ $q2CellComment->comment }}</span>
+                                    @endif
                                 </td>
 
                                 <!-- Col 7: Q3 Target -->
-                                <td class="py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200 font-mono font-semibold text-slate-800 bg-amber-50/15 text-xs">
-                                    {{ number_format($plan->q3_target, 0) }}
+                                <td class="relative py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-200 font-mono font-semibold text-slate-800 text-xs {{ $q3CellComment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-amber-50/15' }}"
+                                    @if ($q3CellComment) title="{{ $q3CellComment->comment }}" @endif>
+                                    @if ($q3CellComment)
+                                        <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                    @endif
+                                    <span>{{ number_format($plan->q3_target, 0) }}</span>
+                                    @if ($q3CellComment)
+                                        <span class="block text-[9px] font-sans font-bold text-rose-700 truncate max-w-[65px]">💬 {{ $q3CellComment->comment }}</span>
+                                    @endif
                                 </td>
 
                                 <!-- Col 8: Q4 Target -->
-                                <td class="py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-300 font-mono font-semibold text-slate-800 bg-purple-50/15 text-xs">
-                                    {{ number_format($plan->q4_target, 0) }}
+                                <td class="relative py-2.5 px-2 text-center align-middle whitespace-nowrap border-r border-slate-300 font-mono font-semibold text-slate-800 text-xs {{ $q4CellComment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-purple-50/15' }}"
+                                    @if ($q4CellComment) title="{{ $q4CellComment->comment }}" @endif>
+                                    @if ($q4CellComment)
+                                        <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent"></span>
+                                    @endif
+                                    <span>{{ number_format($plan->q4_target, 0) }}</span>
+                                    @if ($q4CellComment)
+                                        <span class="block text-[9px] font-sans font-bold text-rose-700 truncate max-w-[65px]">💬 {{ $q4CellComment->comment }}</span>
+                                    @endif
                                 </td>
 
                                 <!-- Col 9: Review State -->
@@ -611,19 +667,10 @@
                                             Edit
                                         </a>
 
-                                        @if ($plan->isBalanced())
-                                            <form method="POST" action="{{ route('bed2-plans.submit-head', $plan) }}" class="inline">
-                                                @csrf
-                                                <button type="submit"
-                                                    onclick="return confirm('Submit this plan to Division Chief for review?');"
-                                                    class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[10.5px] border border-amber-200 transition shadow-2xs">
-                                                    Submit
-                                                </button>
-                                            </form>
-                                        @else
+                                        @if (! $plan->isBalanced())
                                             <a href="{{ route('bed2-plans.edit', $plan) }}"
                                                 class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[10.5px] border border-amber-300 transition shadow-2xs"
-                                                title="Monthly milestones must balance with annual target before submission">
+                                                title="Monthly milestones must balance with annual target before submitting BED-2">
                                                 Balance
                                             </a>
                                         @endif

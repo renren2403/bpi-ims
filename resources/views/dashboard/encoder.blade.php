@@ -5,6 +5,13 @@
     @php
         $cycleStart = $activeCycle ? \Illuminate\Support\Carbon::parse($activeCycle->window_start) : null;
         $cycleEnd = $activeCycle ? \Illuminate\Support\Carbon::parse($activeCycle->window_end) : null;
+        $submittableCount = $draftCount + $returnedCount;
+        $underReviewIndicators = $submittedToHeadCount + $endorsedToPmoCount;
+        $pendingBedCount = $submittableCount > 0 ? 1 : 0;
+        $underReviewBedCount = $underReviewIndicators > 0 ? 1 : 0;
+        $approvedBedCount = ($totalIndicators > 0 && $approvedCount === $totalIndicators) ? 1 : 0;
+        $representativePlan = $returnedPlans->first() ?? $draftPlans->first() ?? $myPlans->first();
+        $returnedRemarks = $returnedPlans->pluck('remarks')->filter()->unique()->values();
     @endphp
 
     <div class="space-y-5">
@@ -51,8 +58,8 @@
                     </div>
                     <div class="w-px h-8 bg-white/20"></div>
                     <div class="text-right">
-                        <p class="text-[10px] uppercase font-bold text-slate-400">Drafts to Submit</p>
-                        <p class="text-base font-extrabold text-amber-400">{{ $draftCount }} Left</p>
+                        <p class="text-[10px] uppercase font-bold text-slate-400">Pending Submission</p>
+                        <p class="text-base font-extrabold text-amber-400">{{ $pendingBedCount }} BED-2</p>
                     </div>
                 </div>
             </div>
@@ -73,17 +80,19 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $totalIndicators }} <span
-                            class="text-sm font-semibold text-slate-400">PAPs</span></h3>
+                            class="text-sm font-semibold text-slate-400">Indicators</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-blue-700 font-bold bg-blue-50 px-2 py-0.5 rounded-lg">FY {{ $currentYear }}</span>
-                        <a href="{{ route('bed2-plans.create') }}" class="text-emerald-700 font-bold hover:underline">+ New Target</a>
+                        <a href="{{ route('bed2-plans.create', ['year' => $currentYear]) }}" class="text-emerald-700 font-bold hover:underline">
+                            {{ $myPlans->isNotEmpty() ? 'Open BED-2 Sheet' : '+ Create BED-2' }}
+                        </a>
                     </div>
                 </div>
             </div>
 
             <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
                 <div class="flex justify-between items-start">
-                    <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider">Draft Plans</span>
+                    <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider">Pending Submission</span>
                     <div
                         class="w-11 h-11 rounded-xl bg-amber-50 border border-amber-200/60 flex items-center justify-center text-amber-600">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -93,11 +102,19 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-amber-600 tracking-tight">{{ $draftCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                    <h3 class="text-3xl font-extrabold text-amber-600 tracking-tight">{{ $pendingBedCount }} <span
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span class="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-lg">Awaiting Chief Submission</span>
-                        <span class="text-slate-400 font-medium">Ready to Submit</span>
+                        <span class="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-lg">
+                            @if ($returnedCount > 0)
+                                {{ $returnedCount }} Returned Indicator(s)
+                            @elseif ($draftCount > 0)
+                                {{ $draftCount }} Draft Indicator(s)
+                            @else
+                                Awaiting Chief Submission
+                            @endif
+                        </span>
+                        <span class="text-slate-400 font-medium">{{ $submittableCount > 0 ? 'Ready to Submit' : 'None Pending' }}</span>
                     </div>
                 </div>
             </div>
@@ -114,10 +131,10 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $submittedToHeadCount + $endorsedToPmoCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $underReviewBedCount }} <span
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span class="text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-lg">{{ $submittedToHeadCount }} Chief / {{ $endorsedToPmoCount }} PMO</span>
+                        <span class="text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-lg">{{ $submittedToHeadCount > 0 ? '1 Chief' : '0 Chief' }} / {{ $endorsedToPmoCount > 0 ? '1 PMO' : '0 PMO' }}</span>
                         <span class="text-slate-400 font-medium">Locked</span>
                     </div>
                 </div>
@@ -134,8 +151,8 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-emerald-600 tracking-tight">{{ $approvedCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                    <h3 class="text-3xl font-extrabold text-emerald-600 tracking-tight">{{ $approvedBedCount }} <span
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-lg">Official Baseline</span>
                         <span class="text-slate-400 font-medium">Locked</span>
@@ -144,89 +161,101 @@
             </div>
         </div>
 
-        @if ($returnedCount > 0)
-            <!-- Returned Plans Alert Box -->
-            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
-                <div class="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+        @if ($returnedCount > 0 || ($overallComment ?? null))
+            <!-- Returned / Review Comment Alert Box -->
+            <div class="p-4 rounded-2xl {{ $returnedCount > 0 ? 'bg-rose-50 border-rose-200' : 'bg-indigo-50 border-indigo-200' }} border flex items-start gap-3">
+                <div class="w-8 h-8 rounded-xl {{ $returnedCount > 0 ? 'bg-rose-600' : 'bg-indigo-600' }} text-white flex items-center justify-center shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                     </svg>
                 </div>
                 <div class="flex-1">
-                    <h4 class="font-extrabold text-sm text-rose-900">{{ $returnedCount }} Target Plan(s) Returned for Revision</h4>
-                    <p class="text-xs text-rose-700 mt-0.5">Please check the reviewer's remarks below, make the necessary corrections, and re-submit to your Division Chief.</p>
+                    @if ($returnedCount > 0)
+                        <h4 class="font-extrabold text-sm text-rose-900">1 BED-2 Returned for Revision <span class="font-semibold text-rose-700">({{ $returnedCount }} indicator(s))</span></h4>
+                        <p class="text-xs text-rose-700 mt-0.5">Please open your BED-2 draft to review the Division Chief's remarks or cell comments, make the necessary corrections, and re-submit your FY {{ $currentYear }} BED-2 as one whole submission.</p>
+                    @else
+                        <h4 class="font-extrabold text-sm text-indigo-900">Division Chief Overall Comment on FY {{ $currentYear }} BED-2</h4>
+                    @endif
+                    @if ($overallComment ?? null)
+                        <div class="mt-2 p-2.5 rounded-xl bg-white/90 border {{ $returnedCount > 0 ? 'border-rose-200/80' : 'border-indigo-200/80' }} text-xs text-slate-800">
+                            <span class="font-extrabold text-indigo-700">Overall Comment:</span>
+                            <span class="font-semibold">{{ $overallComment->comment }}</span>
+                        </div>
+                    @endif
+                    @if ($returnedRemarks->isNotEmpty())
+                        <div class="mt-2 space-y-1">
+                            @foreach ($returnedRemarks as $remarkText)
+                                @if (! ($overallComment ?? null) || ! str_contains($remarkText, $overallComment->comment))
+                                    <p class="text-xs font-semibold text-rose-800 italic">{{ $remarkText }}</p>
+                                @endif
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             </div>
         @endif
 
-        <!-- Active Indicators Checklist -->
+        <!-- Whole-BED Action Card -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-            <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+            <div class="p-5 {{ $myPlans->isEmpty() ? 'border-b border-slate-100' : '' }} flex flex-col sm:flex-row justify-between sm:items-center gap-3">
                 <div>
-                    <h3 class="font-extrabold text-base text-slate-900">{{ $operatingUnit?->name }} BED-2 Target Baselines</h3>
-                    <p class="text-xs text-slate-400 mt-0.5">Manage annual physical targets and monthly accomplishment submissions for FY {{ $currentYear }}.</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="font-extrabold text-base text-slate-900">{{ $operatingUnit?->name }} FY {{ $currentYear }} BED-2</h3>
+                        @if ($representativePlan)
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold border {{ $representativePlan->statusBadgeClass() }}">
+                                {{ $representativePlan->statusLabel() }}
+                            </span>
+                        @endif
+                    </div>
+                    <p class="text-xs text-slate-400 mt-0.5">Manage annual physical targets and monthly accomplishment submissions as one BED-2 document for FY {{ $currentYear }}.</p>
                 </div>
-                <div class="flex items-center gap-2">
-                    <a href="{{ route('bed2-plans.create') }}"
-                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition flex items-center gap-1.5">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                        </svg>
-                        <span>New Target Plan</span>
-                    </a>
+                <div class="flex flex-wrap items-center gap-2">
+                    @if ($myPlans->isNotEmpty())
+                        @if ($submittableCount > 0)
+                            <a href="{{ route('bed2-plans.create', ['year' => $currentYear]) }}"
+                                class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition flex items-center gap-1.5">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                </svg>
+                                <span>Open BED-2 Draft to Edit</span>
+                            </a>
+                            @if ($operatingUnit)
+                                <form action="{{ route('bed2-plans.batch-submit-head') }}" method="POST"
+                                    onsubmit="return confirm('Submit your FY {{ $currentYear }} BED-2 ({{ $submittableCount }} indicator(s)) to Division Chief for review?');">
+                                    @csrf
+                                    <input type="hidden" name="year" value="{{ $currentYear }}">
+                                    <input type="hidden" name="operating_unit_id" value="{{ $operatingUnit->id }}">
+                                    <button type="submit"
+                                        class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition flex items-center gap-1.5">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                                        </svg>
+                                        <span>Submit BED-2 to Head</span>
+                                    </button>
+                                </form>
+                            @endif
+                        @else
+                            <a href="{{ route('bed2-plans.index', ['year' => $currentYear]) }}"
+                                class="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-extrabold text-xs shadow-2xs transition flex items-center gap-1.5">
+                                <span>View BED-2 Submission</span>
+                            </a>
+                        @endif
+                    @else
+                        <a href="{{ route('bed2-plans.create', ['year' => $currentYear]) }}"
+                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition flex items-center gap-1.5">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                            </svg>
+                            <span>Create BED-2 Draft</span>
+                        </a>
+                    @endif
                 </div>
             </div>
 
-            <div class="p-5 space-y-3.5">
-                @forelse ($myPlans as $plan)
-                    <div
-                        class="p-4 rounded-xl border {{ $plan->status === 'returned' ? 'border-rose-200 bg-rose-50/30' : ($plan->status === 'approved' ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200 bg-slate-50/50') }} flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                        <div class="space-y-1">
-                            <div class="flex items-center gap-2">
-                                <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-blue-100 text-blue-800">
-                                    {{ $plan->pap?->code }}
-                                </span>
-                                <span class="font-bold text-xs text-slate-900">
-                                    {{ $plan->performanceIndicator?->name }}
-                                </span>
-                            </div>
-                            <p class="text-xs text-slate-500">
-                                Annual Target: <strong class="text-slate-800">{{ number_format($plan->annual_target, 2) }}</strong> &bull;
-                                Q1: {{ number_format($plan->q1_target, 2) }} &bull;
-                                Q2: {{ number_format($plan->q2_target, 2) }} &bull;
-                                Q3: {{ number_format($plan->q3_target, 2) }} &bull;
-                                Q4: {{ number_format($plan->q4_target, 2) }}
-                            </p>
-                            @if ($plan->remarks)
-                                <p class="text-xs text-rose-700 italic mt-1">Remarks: {{ $plan->remarks }}</p>
-                            @endif
-                        </div>
-                        <div class="flex items-center gap-2.5 shrink-0">
-                            <span class="px-2.5 py-1 rounded-full text-xs font-extrabold border {{ $plan->statusBadgeClass() }}">
-                                {{ $plan->statusLabel() }}
-                            </span>
-                            @if ($plan->isEditable())
-                                <form action="{{ route('bed2-plans.submit-head', $plan) }}" method="POST">
-                                    @csrf
-                                    <button type="submit"
-                                        class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white shadow-sm transition">
-                                        Submit to Head
-                                    </button>
-                                </form>
-                                <a href="{{ route('bed2-plans.edit', $plan) }}"
-                                    class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition">
-                                    Edit Target
-                                </a>
-                            @else
-                                <a href="{{ route('bed2-plans.show', $plan) }}"
-                                    class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition">
-                                    View Baseline
-                                </a>
-                            @endif
-                        </div>
-                    </div>
-                @empty
+            @if ($myPlans->isEmpty())
+                <div class="p-5">
                     <div class="py-10 text-center">
                         <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-2">
                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -234,17 +263,17 @@
                                     d="M12 4v16m8-8H4" />
                             </svg>
                         </div>
-                        <h4 class="text-xs font-extrabold text-slate-800">No BED-2 Targets Encoded Yet for {{ $operatingUnit?->name ?? 'Your Operating Unit' }}</h4>
+                        <h4 class="text-xs font-extrabold text-slate-800">No BED-2 Encoded Yet for {{ $operatingUnit?->name ?? 'Your Operating Unit' }}</h4>
                         <p class="text-[11px] text-slate-400 mt-1 max-w-sm mx-auto">
-                            Encode your annual physical target commitments per performance indicator for FY {{ $currentYear }}.
+                            Create your division's BED-2 physical plan commitments for FY {{ $currentYear }}.
                         </p>
-                        <a href="{{ route('bed2-plans.create') }}"
+                        <a href="{{ route('bed2-plans.create', ['year' => $currentYear]) }}"
                             class="inline-flex items-center gap-1.5 mt-3 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-sm">
-                            <span>Create First Target Baseline</span> &rarr;
+                            <span>Create BED-2 Draft</span> &rarr;
                         </a>
                     </div>
-                @endforelse
-            </div>
+                </div>
+            @endif
         </div>
 
     </div>

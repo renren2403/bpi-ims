@@ -198,7 +198,6 @@ class Bed2WorkflowTest extends TestCase
             'pap_id' => $papId,
             'code' => 'IND-FLY-01',
             'name' => 'Hectares surveyed via aerial drones',
-            'unit_of_measure' => 'Hectares',
             'type' => 'output',
         ]);
 

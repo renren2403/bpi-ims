@@ -125,6 +125,11 @@ Route::middleware('auth')->group(function () {
     Route::middleware(['role:ou-head'])->prefix('head')->name('head.')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'head'])->name('dashboard');
         Route::get('/for-review', [HeadReviewController::class, 'index'])->name('reviews.index');
+        Route::get('/for-review/bed2/{year}', [HeadReviewController::class, 'show'])->name('reviews.show')->whereNumber('year');
+        Route::post('/for-review/plans/{bed2Plan}/comments', [HeadReviewController::class, 'saveComment'])->name('reviews.comments.store');
+        Route::delete('/for-review/plans/{bed2Plan}/comments/{cellKey}', [HeadReviewController::class, 'deleteComment'])->name('reviews.comments.destroy');
+        Route::post('/for-review/bed2/{year}/overall-comment', [HeadReviewController::class, 'saveOverallComment'])->name('reviews.overall-comment.store')->whereNumber('year');
+        Route::delete('/for-review/bed2/{year}/overall-comment', [HeadReviewController::class, 'deleteOverallComment'])->name('reviews.overall-comment.destroy')->whereNumber('year');
     });
     // 4. ENCODER Routes
     Route::middleware(['role:encoder'])->prefix('encoder')->name('encoder.')->group(function () {

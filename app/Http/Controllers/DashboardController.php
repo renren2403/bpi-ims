@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\AuditLog;
+use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
 use App\Models\OperatingUnit;
 use App\Models\PerformanceIndicator;
@@ -35,12 +36,13 @@ class DashboardController extends Controller
         $totalOUs = $operatingUnits->count();
         $ousWithApprovedBed2 = $operatingUnits->where('approved_plans_count', '>', 0)->count();
         $ousWithSubmissions = $operatingUnits->where('total_plans_count', '>', 0)->count();
-        $totalPlans = Bed2Plan::where('year', $currentYear)->count();
-        $approvedPlans = Bed2Plan::where('year', $currentYear)->where('status', 'approved')->count();
-        $pendingPmoPlans = Bed2Plan::where('year', $currentYear)->where('status', 'head_approved')->count();
-        $pendingHeadPlans = Bed2Plan::where('year', $currentYear)->where('status', 'submitted_to_head')->count();
-        $draftPlans = Bed2Plan::where('year', $currentYear)->where('status', 'draft')->count();
-        $returnedPlans = Bed2Plan::where('year', $currentYear)->where('status', 'returned')->count();
+        $yearBedQuery = Bed2Plan::where('year', $currentYear);
+        $totalPlans = Bed2Plan::countWholeSubmissions($yearBedQuery);
+        $approvedPlans = Bed2Plan::countWholeSubmissions($yearBedQuery, 'approved');
+        $pendingPmoPlans = Bed2Plan::countWholeSubmissions($yearBedQuery, 'head_approved');
+        $pendingHeadPlans = Bed2Plan::countWholeSubmissions($yearBedQuery, 'submitted_to_head');
+        $draftPlans = Bed2Plan::countWholeSubmissions($yearBedQuery, 'draft');
+        $returnedPlans = Bed2Plan::countWholeSubmissions($yearBedQuery, 'returned');
         $complianceRate = $totalOUs > 0 ? round(($ousWithApprovedBed2 / $totalOUs) * 100, 1) : 0;
         $submissionRate = $totalOUs > 0 ? round(($ousWithSubmissions / $totalOUs) * 100, 1) : 0;
         $pendingUnlockRequests = UnlockRequest::with(['operatingUnit', 'requestedBy'])
@@ -92,10 +94,12 @@ class DashboardController extends Controller
             ->where('status', 'head_approved')
             ->latest()
             ->get();
-        $approvedPlansCount = Bed2Plan::where('year', $currentYear)->where('status', 'approved')->count();
-        $returnedPlansCount = Bed2Plan::where('year', $currentYear)->where('status', 'returned')->count();
-        $pendingHeadCount = Bed2Plan::where('year', $currentYear)->where('status', 'submitted_to_head')->count();
-        $totalPlansCount = Bed2Plan::where('year', $currentYear)->count();
+        $yearEvalQuery = Bed2Plan::where('year', $currentYear);
+        $pendingPmoBedCount = Bed2Plan::countWholeSubmissions($yearEvalQuery, 'head_approved');
+        $approvedPlansCount = Bed2Plan::countWholeSubmissions($yearEvalQuery, 'approved');
+        $returnedPlansCount = Bed2Plan::countWholeSubmissions($yearEvalQuery, 'returned');
+        $pendingHeadCount = Bed2Plan::countWholeSubmissions($yearEvalQuery, 'submitted_to_head');
+        $totalPlansCount = Bed2Plan::countWholeSubmissions($yearEvalQuery);
         $operatingUnits = OperatingUnit::coveredForReporting()
             ->where('is_active', true)
             ->withCount([
@@ -119,6 +123,7 @@ class DashboardController extends Controller
             'currentYear',
             'now',
             'pendingPmoPlans',
+            'pendingPmoBedCount',
             'approvedPlansCount',
             'returnedPlansCount',
             'pendingHeadCount',
@@ -154,11 +159,11 @@ class DashboardController extends Controller
         }
         $totalIndicators = $myPlans->count();
         $pendingHeadPlans = $myPlans->where('status', 'submitted_to_head');
-        $pendingHeadCount = $pendingHeadPlans->count();
-        $endorsedCount = $myPlans->where('status', 'head_approved')->count();
-        $approvedCount = $myPlans->where('status', 'approved')->count();
-        $draftCount = $myPlans->where('status', 'draft')->count();
-        $returnedCount = $myPlans->where('status', 'returned')->count();
+        $pendingHeadCount = $pendingHeadPlans->isNotEmpty() ? 1 : 0;
+        $endorsedCount = $myPlans->where('status', 'head_approved')->isNotEmpty() ? 1 : 0;
+        $approvedCount = ($totalIndicators > 0 && $myPlans->where('status', 'approved')->count() === $totalIndicators) ? 1 : 0;
+        $draftCount = $myPlans->where('status', 'draft')->isNotEmpty() ? 1 : 0;
+        $returnedCount = $myPlans->where('status', 'returned')->isNotEmpty() ? 1 : 0;
         $totalAnnualTarget = (float) $myPlans->sum('annual_target');
         $activeReportingPeriod = $activeCycle;
         return view('dashboard.head', compact(
@@ -207,6 +212,12 @@ class DashboardController extends Controller
         $returnedPlans = $myPlans->where('status', 'returned');
         $returnedCount = $returnedPlans->count();
         $totalAnnualTarget = (float) $myPlans->sum('annual_target');
+        $overallComment = $operatingUnit
+            ? Bed2DraftComment::with('user')
+                ->where('operating_unit_id', $operatingUnit->id)
+                ->where('year', $currentYear)
+                ->first()
+            : null;
         return view('dashboard.encoder', compact(
             'user',
             'operatingUnit',
@@ -222,7 +233,8 @@ class DashboardController extends Controller
             'returnedPlans',
             'returnedCount',
             'totalIndicators',
-            'totalAnnualTarget'
+            'totalAnnualTarget',
+            'overallComment'
         ));
     }
     public function executive(Request $request): View
@@ -251,9 +263,10 @@ class DashboardController extends Controller
         $totalBureauTarget = (float) Bed2Plan::where('year', $currentYear)->sum('annual_target');
         $approvedBureauTarget = (float) Bed2Plan::where('year', $currentYear)->where('status', 'approved')->sum('annual_target');
         $totalIndicatorsTracked = PerformanceIndicator::where('is_active', true)->count();
-        $pendingApprovalCount = Bed2Plan::where('year', $currentYear)
-            ->whereIn('status', ['submitted_to_head', 'head_approved'])
-            ->count();
+        $pendingApprovalCount = Bed2Plan::countWholeSubmissions(
+            Bed2Plan::where('year', $currentYear),
+            ['submitted_to_head', 'head_approved']
+        );
         return view('dashboard.executive', compact(
             'activeCycle',
             'currentYear',

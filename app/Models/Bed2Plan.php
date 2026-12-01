@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -101,6 +102,21 @@ class Bed2Plan extends Model
         return $this->hasMany(MonthlyReportItem::class);
     }
 
+    public function comments(): HasMany
+    {
+        return $this->hasMany(Bed2PlanComment::class);
+    }
+
+    /**
+     * Retrieve comments keyed by cell_key for quick lookup in views.
+     *
+     * @return \Illuminate\Support\Collection<string, Bed2PlanComment>
+     */
+    public function commentsByCell(): \Illuminate\Support\Collection
+    {
+        return $this->comments->keyBy('cell_key');
+    }
+
     public function isDraft(): bool
     {
         return $this->status === 'draft';
@@ -184,5 +200,26 @@ class Bed2Plan extends Model
     public function isBalanced(): bool
     {
         return abs($this->balanceVariance()) < 0.01;
+    }
+
+    /**
+     * Count distinct BED-2 submissions (Operating Unit + Fiscal Year) for a query.
+     *
+     * @param  string|array<int, string>|null  $status
+     */
+    public static function countWholeSubmissions(Builder $query, string|array|null $status = null): int
+    {
+        $cloned = clone $query;
+
+        if (is_array($status)) {
+            $cloned->whereIn('status', $status);
+        } elseif ($status !== null) {
+            $cloned->where('status', $status);
+        }
+
+        return $cloned->select(['operating_unit_id', 'year'])
+            ->distinct()
+            ->get()
+            ->count();
     }
 }

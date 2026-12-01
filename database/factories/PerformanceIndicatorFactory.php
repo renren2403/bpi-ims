@@ -22,7 +22,6 @@ class PerformanceIndicatorFactory extends Factory
             'pap_id' => PAP::factory(),
             'code' => 'IND-'.fake()->unique()->numberBetween(100, 999),
             'name' => fake()->unique()->sentence(6),
-            'unit_of_measure' => fake()->randomElement(['Samples', 'Reports', 'Sites', 'Sessions', 'Clients']),
             'type' => fake()->randomElement(['output', 'outcome']),
             'is_active' => true,
         ];

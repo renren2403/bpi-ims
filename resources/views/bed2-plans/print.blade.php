@@ -153,8 +153,7 @@
             <thead>
                 <tr class="bg-slate-200/90 text-slate-900 font-extrabold text-center border-b border-slate-300">
                     <th rowspan="2" class="p-2 border border-slate-300 w-1/4 text-left">Programs / Activities /
-                        Projects (PAP) &amp; Performance Indicators</th>
-                    <th rowspan="2" class="p-2 border border-slate-300 w-12">Unit</th>
+                        Projects (PAP) &amp; Key Indicators</th>
                     <th colspan="4" class="p-1 border border-slate-300 bg-slate-100">1st Quarter</th>
                     <th colspan="4" class="p-1 border border-slate-300 bg-slate-100">2nd Quarter</th>
                     <th colspan="4" class="p-1 border border-slate-300 bg-slate-100">3rd Quarter</th>
@@ -205,7 +204,7 @@
                             <td class="p-2 border border-slate-900 font-black">
                                 {{ $categoryTitle }}
                             </td>
-                            @for ($c = 1; $c <= 18; $c++)
+                            @for ($c = 1; $c <= 17; $c++)
                                 <td class="border border-slate-700 bg-slate-800"></td>
                             @endfor
                         </tr>
@@ -216,7 +215,7 @@
                             <span class="font-mono text-emerald-800">{{ $pap?->code }}</span> &mdash;
                             {{ $pap?->name }}
                         </td>
-                        @for ($c = 1; $c <= 18; $c++)
+                        @for ($c = 1; $c <= 17; $c++)
                             <td class="border border-slate-300 bg-emerald-50/40"></td>
                         @endfor
                     </tr>
@@ -248,7 +247,7 @@
                                 <td class="p-1.5 pl-6 border border-slate-300 italic text-[10px]">
                                     {{ $subHeader }}
                                 </td>
-                                @for ($c = 1; $c <= 18; $c++)
+                                @for ($c = 1; $c <= 17; $c++)
                                     <td class="border border-slate-300 bg-slate-50"></td>
                                 @endfor
                             </tr>
@@ -269,10 +268,6 @@
                                     {{ $plan->performanceIndicator?->code }} &bull;
                                     {{ strtoupper($plan->performanceIndicator?->type ?? 'OUTPUT') }}
                                 </div>
-                            </td>
-                            <!-- Unit -->
-                            <td class="p-1 border border-slate-300 text-center font-medium text-slate-600">
-                                {{ $plan->performanceIndicator?->unit_of_measure }}
                             </td>
                             <!-- Q1 Breakdown -->
                             <td class="p-1 border border-slate-300 text-right font-mono">
@@ -323,7 +318,7 @@
                     @endforeach
                 @empty
                     <tr>
-                        <td colspan="19" class="p-8 text-center text-slate-400 italic font-medium">
+                        <td colspan="18" class="p-8 text-center text-slate-400 italic font-medium">
                             No physical indicator targets encoded for this operating unit in FY {{ $year }}.
                         </td>
                     </tr>
@@ -331,7 +326,7 @@
             </tbody>
             <tfoot>
                 <tr class="bg-slate-200/90 font-black text-slate-900 border-t-2 border-slate-900 text-right">
-                    <td colspan="2" class="p-2 text-left uppercase tracking-wider text-[10px]">Total Bureau
+                    <td class="p-2 text-left uppercase tracking-wider text-[10px]">Total Bureau
                         Allocations:</td>
                     <td colspan="4" class="p-2 border border-slate-300 font-mono text-center">
                         <span class="text-[9px] text-slate-500 block">Q1 Target</span>

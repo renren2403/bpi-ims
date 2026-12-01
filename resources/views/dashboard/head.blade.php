@@ -46,12 +46,12 @@
                 <div class="flex items-center gap-3 shrink-0">
                     <div class="text-right">
                         <p class="text-[10px] uppercase font-bold text-slate-400">Pending Endorsement</p>
-                        <p class="text-base font-extrabold text-amber-400">{{ $pendingHeadCount }} Plans</p>
+                        <p class="text-base font-extrabold text-amber-400">{{ $pendingHeadCount }} BED-2</p>
                     </div>
                     <div class="w-px h-8 bg-white/20"></div>
                     <div class="text-right">
                         <p class="text-[10px] uppercase font-bold text-slate-400">Approved Baseline</p>
-                        <p class="text-base font-extrabold text-emerald-400">{{ $approvedCount }} / {{ $totalIndicators }} Indicators</p>
+                        <p class="text-base font-extrabold text-emerald-400">{{ $approvedCount }} BED-2</p>
                     </div>
                 </div>
             </div>
@@ -72,10 +72,10 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-amber-600 tracking-tight">{{ $pendingHeadCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-lg">Encoded by Staff</span>
-                        <a href="{{ route('bed2-plans.index') }}" class="text-emerald-700 font-bold hover:underline">Review &rarr;</a>
+                        <a href="{{ route('head.reviews.index') }}" class="text-emerald-700 font-bold hover:underline">Review &rarr;</a>
                     </div>
                 </div>
             </div>
@@ -93,7 +93,7 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $endorsedCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-lg">PMO Action Pending</span>
                         <span class="text-slate-400">Certified by You</span>
@@ -113,7 +113,7 @@
                 </div>
                 <div class="mt-2">
                     <h3 class="text-3xl font-extrabold text-emerald-600 tracking-tight">{{ $approvedCount }} <span
-                            class="text-sm font-semibold text-slate-400">/ {{ $totalIndicators }}</span></h3>
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-lg">Official Baseline</span>
                         <span class="text-slate-400">Locked by PMO</span>
@@ -133,10 +133,10 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $draftCount + $returnedCount }} <span
-                            class="text-sm font-semibold text-slate-400">Plans</span></h3>
+                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ ($draftCount + $returnedCount) > 0 ? 1 : 0 }} <span
+                            class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span class="text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-lg">{{ $draftCount }} Drafts</span>
+                        <span class="text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-lg">{{ $draftCount }} Draft</span>
                         <span class="text-rose-600 font-semibold">{{ $returnedCount }} Returned</span>
                     </div>
                 </div>
@@ -152,9 +152,9 @@
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <a href="{{ route('bed2-plans.index') }}"
+                    <a href="{{ route('head.reviews.index') }}"
                         class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition">
-                        Open Batch Action Console &rarr;
+                        Review &amp; Endorse Whole BED-2 &rarr;
                     </a>
                 </div>
             </div>
@@ -171,7 +171,7 @@
                             <th class="p-4 text-center">Q3</th>
                             <th class="p-4 text-center">Q4</th>
                             <th class="p-4">Encoded By</th>
-                            <th class="p-4 text-right">Review Action</th>
+                            <th class="p-4 text-right">Dossier</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -197,15 +197,12 @@
                                 </td>
                                 <td class="p-4 text-right">
                                     <div class="flex items-center justify-end gap-2">
-                                        <form action="{{ route('bed2-plans.head-approve', $item) }}" method="POST">
-                                            @csrf
-                                            <button type="submit"
-                                                class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition">
-                                                Endorse to PMO
-                                            </button>
-                                        </form>
-                                        <a href="{{ route('bed2-plans.edit', $item) }}"
+                                        <a href="{{ route('bed2-plans.show', $item) }}"
                                             class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
+                                            View
+                                        </a>
+                                        <a href="{{ route('bed2-plans.edit', $item) }}"
+                                            class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition">
                                             Edit
                                         </a>
                                     </div>
