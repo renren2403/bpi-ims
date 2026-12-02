@@ -172,7 +172,11 @@
                     <p class="text-xs text-slate-400 mt-0.5">Annual commitment partitioned across quarterly and monthly targets.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2.5">
-                    @if ($bed2Plan->isBalanced())
+                    @if ($bed2Plan->isMaintainedTarget())
+                        <div class="px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            <span>✓</span> Balanced (Continuous / Maintained Target)
+                        </div>
+                    @elseif ($bed2Plan->isBalanced())
                         <div class="px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-200">
                             <span>✓</span> Balanced (100% Allocated)
                         </div>
@@ -277,12 +281,15 @@
                     </a>
 
                     @if ($bed2Plan->isBalanced())
-                        <form method="POST" action="{{ route('bed2-plans.batch-submit-head') }}" class="inline">
+                        <form method="POST" action="{{ route('bed2-plans.batch-submit-head') }}" class="inline"
+                            data-confirm="Submit your FY {{ $bed2Plan->year }} BED-2 to Division Chief for review and endorsement?"
+                            data-confirm-title="Submit BED-2 to Division Chief"
+                            data-confirm-button="Submit BED-2"
+                            data-confirm-tone="amber">
                             @csrf
                             <input type="hidden" name="year" value="{{ $bed2Plan->year }}">
                             <input type="hidden" name="operating_unit_id" value="{{ $bed2Plan->operating_unit_id }}">
                             <button type="submit"
-                                onclick="return confirm('Submit your FY {{ $bed2Plan->year }} BED-2 to Division Chief for review and endorsement?');"
                                 class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition">
                                 Submit BED-2 to Division Chief &rarr;
                             </button>
@@ -298,11 +305,14 @@
                         </button>
                     @endif
 
-                    <form method="POST" action="{{ route('bed2-plans.destroy', $bed2Plan) }}" class="inline">
+                    <form method="POST" action="{{ route('bed2-plans.destroy', $bed2Plan) }}" class="inline"
+                        data-confirm="Permanently delete this draft target row?"
+                        data-confirm-title="Delete Draft Row"
+                        data-confirm-button="Delete"
+                        data-confirm-tone="rose">
                         @csrf
                         @method('DELETE')
                         <button type="submit"
-                            onclick="return confirm('Permanently delete this draft target plan?');"
                             class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs border border-rose-200 transition">
                             Delete
                         </button>
@@ -311,11 +321,14 @@
 
                 <!-- 2. Actions for Division Chief (OU Head) -->
                 @if ($bed2Plan->status === 'submitted_to_head' && ((auth()->user()->hasRole('ou-head') && auth()->user()->operating_unit_id === $bed2Plan->operating_unit_id) || auth()->user()->hasAnyRole(['superadmin', 'admin'])))
-                    <form method="POST" action="{{ route('bed2-plans.head-approve', $bed2Plan) }}" class="inline">
+                    <form method="POST" action="{{ route('bed2-plans.head-approve', $bed2Plan) }}" class="inline"
+                        data-confirm="Endorse this BED-2 plan to the PMO Administrator?"
+                        data-confirm-title="Endorse BED-2 to PMO"
+                        data-confirm-button="Endorse"
+                        data-confirm-tone="emerald">
                         @csrf
                         <button type="submit"
                             @if ($hasReviewComments ?? false) disabled title="Review comments are present. Clear all comments or return the BED-2 to encoder before endorsing to PMO." @endif
-                            onclick="return confirm('Endorse this target plan to the PMO Administrator?');"
                             class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed">
                             ✓ Endorse to PMO
                         </button>
@@ -329,10 +342,13 @@
 
                 <!-- 3. Actions for PMO Admin / Evaluator -->
                 @if (in_array($bed2Plan->status, ['head_approved', 'submitted_to_head']) && auth()->user()->hasAnyRole(['superadmin', 'admin', 'evaluator']))
-                    <form method="POST" action="{{ route('bed2-plans.pmo-approve', $bed2Plan) }}" class="inline">
+                    <form method="POST" action="{{ route('bed2-plans.pmo-approve', $bed2Plan) }}" class="inline"
+                        data-confirm="Approve this target baseline and lock the official annual baseline?"
+                        data-confirm-title="Approve & Lock Baseline"
+                        data-confirm-button="Approve & Lock"
+                        data-confirm-tone="emerald">
                         @csrf
                         <button type="submit"
-                            onclick="return confirm('Approve this target plan and lock the official annual baseline?');"
                             class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md shadow-emerald-600/30 transition flex items-center gap-1.5">
                             🔒 Approve & Lock Baseline
                         </button>
@@ -358,7 +374,7 @@
             const remarks = prompt('Please specify the reason/remarks for returning this target plan for revision:');
             if (remarks === null) return; // Cancelled
             if (!remarks.trim()) {
-                alert('Return remarks are required.');
+                appAlert('Return remarks are required.', 'Validation Required', 'rose');
                 return;
             }
 

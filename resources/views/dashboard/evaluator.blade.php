@@ -154,16 +154,21 @@
             </div>
         </div>
 
-        <!-- BED-2 Plans Awaiting PMO Approval Section -->
+        <!-- BED-2 Whole Submissions Awaiting PMO Approval Section -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
                 <div>
-                    <h3 class="font-extrabold text-base text-slate-900">BED-2 Baselines Awaiting PMO Approval</h3>
-                    <p class="text-xs text-slate-400 mt-0.5">Physical target baselines endorsed by Division Heads ready for bureau-level approval.</p>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <h3 class="font-extrabold text-base text-slate-900">BED-2 Baselines Awaiting PMO Approval</h3>
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black {{ $pendingPmoSubmissions->isNotEmpty() ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700' }}">
+                            {{ $pendingPmoSubmissions->count() }} {{ $pendingPmoSubmissions->count() === 1 ? 'Submission' : 'Submissions' }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-0.5">Whole-unit FY {{ $currentYear }} physical target submissions endorsed by Division Heads, ready for batch PMO approval.</p>
                 </div>
-                <div class="flex items-center gap-2">
-                    <a href="{{ route('bed2-plans.index') }}"
-                        class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm transition">
+                <div class="flex items-center gap-2 shrink-0">
+                    <a href="{{ route('bed2-plans.index', ['year' => $currentYear, 'status' => 'head_approved']) }}"
+                        class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm transition whitespace-nowrap">
                         Open Batch Approval Console &rarr;
                     </a>
                 </div>
@@ -175,58 +180,257 @@
                         class="bg-slate-50/80 text-slate-400 uppercase tracking-wider font-extrabold border-b border-slate-100">
                         <tr>
                             <th class="p-4">Operating Unit</th>
-                            <th class="p-4">PAP & Indicator</th>
-                            <th class="p-4 text-center">Annual Target</th>
+                            <th class="p-4">BED-2 Submission Scope</th>
+                            <th class="p-4 text-right">Total Annual Target</th>
+                            <th class="p-4 text-center">Validation</th>
                             <th class="p-4">Endorsed By</th>
-                            <th class="p-4 text-right">Action</th>
+                            <th class="p-4 text-right">Batch Action</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        @forelse ($pendingPmoPlans as $plan)
-                            <tr class="hover:bg-slate-50/60 transition">
-                                <td class="p-4">
-                                    <div class="font-extrabold text-slate-900">{{ $plan->operatingUnit?->name }}</div>
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
-                                        {{ $plan->operatingUnit?->code }}
+                        @forelse ($pendingPmoSubmissions as $submission)
+                            @php
+                                $ou = $submission['operating_unit'];
+                                $subYear = $submission['year'];
+                                $isBalanced = $submission['is_balanced'];
+                                $hasComments = $submission['has_comments'] ?? false;
+                                $commentCount = $submission['comment_count'] ?? 0;
+                            @endphp
+                            <tr class="hover:bg-slate-50/70 transition">
+                                <td class="p-4 align-middle">
+                                    <div class="font-extrabold text-slate-900 text-[13px]">{{ $ou?->name ?? 'Operating Unit' }}</div>
+                                    <div class="flex items-center gap-1.5 mt-1">
+                                        @if ($ou?->code)
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                                                {{ $ou->code }}
+                                            </span>
+                                        @endif
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">
+                                            FY {{ $subYear }}
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="p-4 align-middle">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                                            {{ $submission['pap_count'] }} {{ $submission['pap_count'] === 1 ? 'PAP' : 'PAPs' }}
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700">
+                                            {{ $submission['indicator_count'] }} {{ $submission['indicator_count'] === 1 ? 'Indicator' : 'Indicators' }}
+                                        </span>
+                                    </div>
+                                    @if (! empty($submission['pap_codes']))
+                                        <p class="text-[11px] text-slate-500 mt-1 line-clamp-1 font-medium">
+                                            {{ implode(' • ', array_slice($submission['pap_codes'], 0, 3)) }}@if (count($submission['pap_codes']) > 3) +{{ count($submission['pap_codes']) - 3 }} more @endif
+                                        </p>
+                                    @endif
+                                </td>
+                                <td class="p-4 align-middle text-right">
+                                    <span class="font-mono font-extrabold text-slate-900 text-sm">
+                                        {{ number_format($submission['total_annual_target'], 2) }}
                                     </span>
+                                    <p class="text-[10px] text-slate-400 mt-0.5">Combined unit target</p>
                                 </td>
-                                <td class="p-4">
-                                    <span class="font-extrabold text-slate-800">{{ $plan->pap?->code }}</span>
-                                    <p class="text-slate-600 line-clamp-1 mt-0.5">{{ $plan->performanceIndicator?->name }}</p>
+                                <td class="p-4 align-middle text-center">
+                                    <div class="inline-flex flex-col items-center gap-1">
+                                        @if ($isBalanced)
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                                Balanced
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200/80">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                                {{ $submission['unbalanced_count'] }} Unbalanced
+                                            </span>
+                                        @endif
+                                        @if ($hasComments)
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                                💬 {{ $commentCount > 0 ? "{$commentCount} Comment(s)" : 'Comment Attached' }}
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
-                                <td class="p-4 text-center font-extrabold text-slate-900">
-                                    {{ number_format($plan->annual_target, 2) }}
+                                <td class="p-4 align-middle text-slate-600">
+                                    <div class="font-bold text-slate-800">{{ $submission['endorsed_by'] }}</div>
+                                    <span class="text-[10px] text-slate-400">{{ $submission['endorsed_at']?->format('M d, Y') }}</span>
                                 </td>
-                                <td class="p-4 text-slate-600">
-                                    <div class="font-bold text-slate-800">{{ $plan->headApprovedBy?->name ?? 'Division Chief' }}</div>
-                                    <span class="text-[10px] text-slate-400">{{ $plan->updated_at->format('M d, Y') }}</span>
-                                </td>
-                                <td class="p-4 text-right">
+                                <td class="p-4 align-middle text-right">
                                     <div class="flex items-center justify-end gap-2">
-                                        <form action="{{ route('bed2-plans.pmo-approve', $plan) }}" method="POST">
-                                            @csrf
-                                            <button type="submit"
-                                                class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition">
-                                                Approve
-                                            </button>
-                                        </form>
-                                        <a href="{{ route('bed2-plans.edit', $plan) }}"
-                                            class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
-                                            Edit
+                                        <a href="{{ route('bed2-plans.index', ['year' => $subYear, 'operating_unit_id' => $ou?->id]) }}"
+                                            class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition whitespace-nowrap">
+                                            Inspect BED-2
                                         </a>
+                                        @if ($ou)
+                                            <button type="button"
+                                                onclick="openEvaluatorReturnModal('{{ $ou->id }}', '{{ e($ou->name) }}', '{{ $subYear }}')"
+                                                class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-xs transition whitespace-nowrap">
+                                                Return
+                                            </button>
+                                            <form action="{{ route('bed2-plans.batch-pmo-approve') }}" method="POST" class="inline"
+                                                data-confirm="Officially approve and lock the entire FY {{ $subYear }} BED-2 baseline for {{ $ou->name }}?"
+                                                data-confirm-title="Approve & Lock Whole BED-2"
+                                                data-confirm-button="Approve & Lock BED-2"
+                                                data-confirm-tone="emerald">
+                                                @csrf
+                                                <input type="hidden" name="year" value="{{ $subYear }}">
+                                                <input type="hidden" name="operating_unit_id" value="{{ $ou->id }}">
+                                                <button type="submit"
+                                                    @if (! $isBalanced || $hasComments) disabled title="{{ ! $isBalanced ? 'Cannot approve: One or more indicators have unbalanced monthly targets.' : 'Cannot approve: Active review comments are present. Inspect and clear comments or return the BED-2 first.' }}" @endif
+                                                    class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed">
+                                                    Approve BED-2
+                                                </button>
+                                            </form>
+                                        @endif
                                     </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="p-8 text-center text-slate-500">
+                                <td colspan="6" class="p-8 text-center text-slate-500">
                                     <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-2">
                                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                                         </svg>
                                     </div>
-                                    <p class="font-extrabold text-xs text-slate-800">No BED-2 Plans Awaiting PMO Approval</p>
+                                    <p class="font-extrabold text-xs text-slate-800">No BED-2 Submissions Awaiting PMO Approval</p>
                                     <p class="text-[11px] text-slate-400 mt-0.5">All endorsed submissions have been processed or divisions are still preparing drafts.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Batch Return Modal for PMO Evaluator Dashboard -->
+        <div id="evaluatorReturnModal"
+            class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
+            <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+                <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">Return BED-2 Submission for Revision</h3>
+                        <p id="evaluatorReturnSubtitle" class="text-[11px] text-slate-500 mt-0.5"></p>
+                    </div>
+                    <button type="button" onclick="closeEvaluatorReturnModal()"
+                        class="text-slate-400 hover:text-slate-600 text-lg font-bold leading-none">&times;</button>
+                </div>
+
+                <form method="POST" action="{{ route('bed2-plans.batch-return') }}" class="p-5 space-y-3 text-xs">
+                    @csrf
+                    <input type="hidden" name="year" id="evaluatorReturnYear" value="{{ $currentYear }}">
+                    <input type="hidden" name="operating_unit_id" id="evaluatorReturnOuId" value="">
+
+                    <div>
+                        <label for="evaluatorReturnRemarks" class="block font-bold text-slate-700 mb-1">
+                            Revision Remarks / Instructions <span class="text-rose-500">*</span>
+                        </label>
+                        <textarea id="evaluatorReturnRemarks" name="remarks" required rows="3"
+                            placeholder="Explain adjustments required before PMO approval..."
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400 transition"></textarea>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" onclick="closeEvaluatorReturnModal()"
+                            class="px-3.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition text-xs">
+                            Cancel
+                        </button>
+                        <button type="submit"
+                            class="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold transition rounded-xl text-xs">
+                            Return Entire BED-2
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script>
+            function openEvaluatorReturnModal(ouId, ouName, year) {
+                document.getElementById('evaluatorReturnOuId').value = ouId;
+                document.getElementById('evaluatorReturnYear').value = year;
+                document.getElementById('evaluatorReturnSubtitle').textContent = `${ouName} • FY ${year}`;
+                const modal = document.getElementById('evaluatorReturnModal');
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                setTimeout(() => document.getElementById('evaluatorReturnRemarks')?.focus(), 20);
+            }
+
+            function closeEvaluatorReturnModal() {
+                const modal = document.getElementById('evaluatorReturnModal');
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        </script>
+
+        <!-- Monthly Accomplishment Reports Awaiting PMO Validation -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+                <div>
+                    <h3 class="font-extrabold text-base text-slate-900">Monthly Accomplishment Reports Queue</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Division monthly physical accomplishments &amp; RCA awaiting PMO validation ({{ $evaluatedMonthlyCount }} validated for FY {{ $currentYear }}).
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {{ $pendingMonthlyReports->count() }} Pending
+                    </span>
+                    <a href="{{ route('monthly-reports.index', ['year' => $currentYear]) }}"
+                        class="px-3 py-1 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs transition">
+                        Open Monthly Matrix &rarr;
+                    </a>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50/80 text-slate-400 uppercase tracking-wider font-extrabold border-b border-slate-100">
+                        <tr>
+                            <th class="p-4">Operating Unit</th>
+                            <th class="p-4">Reporting Month</th>
+                            <th class="p-4">Workflow Stage</th>
+                            <th class="p-4">Submitted / Endorsed</th>
+                            <th class="p-4 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @forelse ($pendingMonthlyReports as $monthly)
+                            <tr class="hover:bg-slate-50/60 transition">
+                                <td class="p-4">
+                                    <div class="font-extrabold text-slate-900">{{ $monthly->operatingUnit->name ?? 'Operating Unit' }}</div>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">{{ $monthly->operatingUnit->code ?? 'OU' }}</span>
+                                </td>
+                                <td class="p-4 font-bold text-slate-800">
+                                    {{ \Carbon\Carbon::create()->month((int) $monthly->month)->format('F') }} {{ $monthly->year }}
+                                </td>
+                                <td class="p-4">
+                                    @if ($monthly->status === 'head_approved')
+                                        <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-indigo-100 text-indigo-800">
+                                            Endorsed by Head — Ready for PMO
+                                        </span>
+                                    @else
+                                        <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800">
+                                            Submitted (Awaiting Head)
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="p-4 text-slate-500">
+                                    <div>Encoder: <span class="font-semibold text-slate-700">{{ $monthly->submittedBy->name ?? '—' }}</span></div>
+                                    @if ($monthly->headApprovedBy)
+                                        <div class="text-[11px]">Head: <span class="font-semibold text-slate-700">{{ $monthly->headApprovedBy->name }}</span></div>
+                                    @endif
+                                </td>
+                                <td class="p-4 text-right">
+                                    <a href="{{ route('monthly-reports.index', ['year' => $monthly->year, 'month' => $monthly->month, 'operating_unit_id' => $monthly->operating_unit_id]) }}"
+                                        class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] transition">
+                                        Validate &rarr;
+                                    </a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="p-6 text-center text-slate-400">
+                                    No monthly accomplishment reports currently awaiting PMO validation for FY {{ $currentYear }}.
                                 </td>
                             </tr>
                         @endforelse

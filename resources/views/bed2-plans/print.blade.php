@@ -223,6 +223,7 @@
                         @php
                             $indicatorFullName = $plan->performanceIndicator?->name ?? 'Indicator';
                             $subProgram = trim($plan->performanceIndicator?->sub_program ?? '');
+                            $subGroup = trim($plan->performanceIndicator?->sub_group ?? '');
                             $activity = trim($plan->performanceIndicator?->activity ?? '');
                             $subActivity = trim($plan->performanceIndicator?->sub_activity ?? '');
 
@@ -230,9 +231,9 @@
                             $displayName = $indicatorFullName;
 
                             if (!empty($activity)) {
-                                $subHeader = (!empty($subProgram) ? $subProgram . ' › ' : '') . $activity;
-                            } elseif (!empty($subProgram)) {
-                                $subHeader = $subProgram;
+                                $subHeader = collect([$subProgram, $activity, $subGroup])->filter()->implode(' › ');
+                            } elseif (!empty($subProgram) || !empty($subGroup)) {
+                                $subHeader = collect([$subProgram, $subGroup])->filter()->implode(' › ');
                             } elseif (str_contains($indicatorFullName, ':')) {
                                 [$prefix, $rest] = explode(':', $indicatorFullName, 2);
                                 $subHeader = trim($prefix);

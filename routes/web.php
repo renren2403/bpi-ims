@@ -12,8 +12,9 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Bed2PlanController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Head\ReviewController as HeadReviewController;
+use App\Http\Controllers\MonthlyReportController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\UnderConstructionController;
+use App\Http\Controllers\UnlockRequestController;
 use App\Models\OperatingUnit;
 use App\Models\ReportingPeriod;
 use Illuminate\Support\Facades\Auth;
@@ -77,13 +78,31 @@ Route::middleware('auth')->group(function () {
     Route::post('/bed2-plans/{bed2Plan}/head-approve', [Bed2PlanController::class, 'headApprove'])->name('bed2-plans.head-approve');
     Route::post('/bed2-plans/{bed2Plan}/return', [Bed2PlanController::class, 'returnPlan'])->name('bed2-plans.return');
     Route::post('/bed2-plans/{bed2Plan}/pmo-approve', [Bed2PlanController::class, 'pmoApprove'])->name('bed2-plans.pmo-approve');
+    Route::post('/bed2-plans/{bed2Plan}/comments', [Bed2PlanController::class, 'saveComment'])->name('bed2-plans.comments.store');
+    Route::delete('/bed2-plans/{bed2Plan}/comments/{cellKey}', [Bed2PlanController::class, 'deleteComment'])->name('bed2-plans.comments.destroy');
+    Route::post('/bed2-plans/overall-comment/{year}', [Bed2PlanController::class, 'saveOverallComment'])->name('bed2-plans.overall-comment.store')->whereNumber('year');
+    Route::delete('/bed2-plans/overall-comment/{year}', [Bed2PlanController::class, 'deleteOverallComment'])->name('bed2-plans.overall-comment.destroy')->whereNumber('year');
     Route::get('/bed2-plans/export/print', [Bed2PlanController::class, 'printDocument'])->name('bed2-plans.export.print');
     Route::get('/bed2-plans/export/csv', [Bed2PlanController::class, 'exportCsv'])->name('bed2-plans.export.csv');
+    Route::get('/bed2-plans/import/template', [Bed2PlanController::class, 'downloadImportTemplate'])->name('bed2-plans.import.template');
+    Route::post('/bed2-plans/import/parse', [Bed2PlanController::class, 'parseImportCsv'])->name('bed2-plans.import.parse');
     Route::resource('bed2-plans', Bed2PlanController::class)->parameters(['bed2-plans' => 'bed2Plan']);
     Route::post('/api/quick-pap', [PAPController::class, 'quickStore'])->name('paps.quick-store');
     Route::post('/api/quick-indicator', [PerformanceIndicatorController::class, 'quickStore'])->name('indicators.quick-store');
-    Route::get('/monthly-reports', [UnderConstructionController::class, 'monthlyReports'])->name('monthly-reports.index');
-    Route::get('/unlock-requests', [UnderConstructionController::class, 'unlockRequests'])->name('unlock-requests.index');
+    Route::get('/monthly-reports', [MonthlyReportController::class, 'index'])->name('monthly-reports.index');
+    Route::post('/monthly-reports/save', [MonthlyReportController::class, 'save'])->name('monthly-reports.save');
+    Route::post('/monthly-reports/head-approve', [MonthlyReportController::class, 'headApprove'])->name('monthly-reports.head-approve');
+    Route::post('/monthly-reports/evaluate', [MonthlyReportController::class, 'evaluate'])->name('monthly-reports.evaluate');
+    Route::post('/monthly-reports/return', [MonthlyReportController::class, 'returnReport'])->name('monthly-reports.return');
+    Route::get('/monthly-reports/export/print', [MonthlyReportController::class, 'printDocument'])->name('monthly-reports.export.print');
+    Route::get('/monthly-reports/export/csv', [MonthlyReportController::class, 'exportCsv'])->name('monthly-reports.export.csv');
+    Route::post('/monthly-reports/mov/upload', [MonthlyReportController::class, 'uploadMov'])->name('monthly-reports.mov.store');
+    Route::get('/monthly-reports/mov/{mov}/download', [MonthlyReportController::class, 'downloadMov'])->name('monthly-reports.mov.download');
+    Route::delete('/monthly-reports/mov/{mov}', [MonthlyReportController::class, 'deleteMov'])->name('monthly-reports.mov.destroy');
+    Route::get('/unlock-requests', [UnlockRequestController::class, 'index'])->name('unlock-requests.index');
+    Route::post('/unlock-requests', [UnlockRequestController::class, 'store'])->name('unlock-requests.store');
+    Route::post('/unlock-requests/{unlockRequest}/approve', [UnlockRequestController::class, 'approve'])->name('unlock-requests.approve');
+    Route::post('/unlock-requests/{unlockRequest}/reject', [UnlockRequestController::class, 'reject'])->name('unlock-requests.reject');
     // 1. PMO GOVERNANCE & ADMINISTRATION Routes (Superadmin, Admin, and PMO Evaluators)
     Route::middleware(['role:superadmin|admin|evaluator'])->prefix('admin')->name('admin.')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'admin'])->name('dashboard');
@@ -98,6 +117,7 @@ Route::middleware('auth')->group(function () {
         // Reporting Periods & Cycle Rules Module
         Route::resource('reporting-periods', ReportingPeriodController::class);
         Route::patch('reporting-periods/{reportingPeriod}/toggle-active', [ReportingPeriodController::class, 'toggleActive'])->name('reporting-periods.toggle-active');
+        Route::post('reporting-periods/{reportingPeriod}/notify', [ReportingPeriodController::class, 'notifyDivisions'])->name('reporting-periods.notify');
         Route::resource('operating-units', OperatingUnitController::class)->except(['show']);
         Route::patch('operating-units/{operatingUnit}/toggle-status', [OperatingUnitController::class, 'toggleStatus'])->name('operating-units.toggle-status');
 

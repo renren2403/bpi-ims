@@ -143,116 +143,138 @@
             </div>
         </div>
 
-        <!-- Pending Division Endorsements Table -->
-        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-            <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-                <div>
-                    <h3 class="font-extrabold text-base text-slate-900">BED-2 Baseline Plans Awaiting Your Endorsement</h3>
-                    <p class="text-xs text-slate-400 mt-0.5">Verify annual target allocation and quarterly distributions submitted by division encoders.</p>
+        @if ($pendingMonthlyHeadReport)
+            <div class="bg-gradient-to-r from-indigo-50 via-white to-sky-50 rounded-2xl border border-indigo-200/80 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-start gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="text-sm font-extrabold text-slate-900">
+                                Monthly Accomplishment Report Pending Your Endorsement
+                            </h3>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
+                                {{ \Carbon\Carbon::create()->month((int) $pendingMonthlyHeadReport->month)->format('F') }} {{ $pendingMonthlyHeadReport->year }}
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            Submitted by {{ $pendingMonthlyHeadReport->submittedBy->name ?? 'Unit Encoder' }}
+                            @if ($pendingMonthlyHeadReport->submitted_at)
+                                on {{ $pendingMonthlyHeadReport->submitted_at->format('M d, Y g:i A') }}
+                            @endif
+                            — review accomplishments, RCA entries, and attached MOVs before forwarding to PMO.
+                        </p>
+                    </div>
                 </div>
+                <a href="{{ route('monthly-reports.index', ['year' => $pendingMonthlyHeadReport->year, 'month' => $pendingMonthlyHeadReport->month]) }}"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
+                    Review &amp; Endorse Monthly Report &rarr;
+                </a>
+            </div>
+        @endif
 
-                <div class="flex items-center gap-2">
-                    <a href="{{ route('head.reviews.index') }}"
-                        class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition">
+        <!-- Pending Division Endorsement Summary -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-100">
+                <h3 class="font-extrabold text-base text-slate-900">BED-2 Submission Awaiting Your Endorsement</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Verify division BED-2 commitments submitted by your encoders before forwarding to PMO.</p>
+            </div>
+
+            @if ($pendingHeadPlans->isNotEmpty())
+                @php
+                    $firstPending = $pendingHeadPlans->first();
+                    $pendingTotalTarget = (float) $pendingHeadPlans->sum('annual_target');
+                    $pendingPapsCount = $pendingHeadPlans->pluck('pap_id')->filter()->unique()->count();
+                @endphp
+                <div class="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-amber-50/30">
+                    <div class="flex items-start gap-3.5">
+                        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                        </div>
+                        <div class="space-y-1 text-xs">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-extrabold text-sm text-slate-900">
+                                    FY {{ $currentYear }} BED-2 Physical Target Plan
+                                </span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200 uppercase">
+                                    Waiting for Chief Endorsement
+                                </span>
+                            </div>
+                            <p class="text-slate-600">
+                                <span class="font-bold text-slate-800">{{ $pendingHeadPlans->count() }} {{ \Illuminate\Support\Str::plural('Indicator', $pendingHeadPlans->count()) }}</span>
+                                across {{ $pendingPapsCount }} {{ \Illuminate\Support\Str::plural('PAP', $pendingPapsCount) }}
+                                &bull; Total Annual Target: <span class="font-mono font-extrabold text-slate-900">{{ number_format($pendingTotalTarget, 2) }}</span>
+                                &bull; Submitted by <span class="font-semibold text-slate-800">{{ $firstPending->submittedBy?->name ?? 'Staff Encoder' }}</span>
+                            </p>
+                        </div>
+                    </div>
+                    <a href="{{ route('head.reviews.show', ['year' => $currentYear]) }}"
+                        class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition shrink-0">
                         Review &amp; Endorse Whole BED-2 &rarr;
                     </a>
                 </div>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                    <thead
-                        class="bg-slate-50/80 text-slate-400 uppercase tracking-wider font-extrabold border-b border-slate-100">
-                        <tr>
-                            <th class="p-4">PAP & Indicator</th>
-                            <th class="p-4 text-center">Annual Target</th>
-                            <th class="p-4 text-center">Q1</th>
-                            <th class="p-4 text-center">Q2</th>
-                            <th class="p-4 text-center">Q3</th>
-                            <th class="p-4 text-center">Q4</th>
-                            <th class="p-4">Encoded By</th>
-                            <th class="p-4 text-right">Dossier</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        @forelse ($pendingHeadPlans as $item)
-                            <tr class="hover:bg-slate-50/60 transition">
-                                <td class="p-4">
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-blue-100 text-blue-800">
-                                        {{ $item->pap?->code }}
-                                    </span>
-                                    <p class="font-bold text-slate-800 mt-1 line-clamp-1">
-                                        {{ $item->performanceIndicator?->name }}
-                                    </p>
-                                </td>
-                                <td class="p-4 text-center font-extrabold text-slate-900">
-                                    {{ number_format($item->annual_target, 2) }}
-                                </td>
-                                <td class="p-4 text-center text-slate-600 font-medium">{{ number_format($item->q1_target, 2) }}</td>
-                                <td class="p-4 text-center text-slate-600 font-medium">{{ number_format($item->q2_target, 2) }}</td>
-                                <td class="p-4 text-center text-slate-600 font-medium">{{ number_format($item->q3_target, 2) }}</td>
-                                <td class="p-4 text-center text-slate-600 font-medium">{{ number_format($item->q4_target, 2) }}</td>
-                                <td class="p-4 text-slate-600">
-                                    <span class="font-bold text-slate-800">{{ $item->submittedBy?->name ?? 'Staff Encoder' }}</span>
-                                </td>
-                                <td class="p-4 text-right">
-                                    <div class="flex items-center justify-end gap-2">
-                                        <a href="{{ route('bed2-plans.show', $item) }}"
-                                            class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
-                                            View
-                                        </a>
-                                        <a href="{{ route('bed2-plans.edit', $item) }}"
-                                            class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition">
-                                            Edit
-                                        </a>
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="8" class="p-8 text-center text-slate-500">
-                                    <p class="font-extrabold text-xs text-slate-800">No Submissions Currently Awaiting Your Endorsement</p>
-                                    <p class="text-[11px] text-slate-400 mt-0.5">All staff submissions have been reviewed or are still in draft state.</p>
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
+            @else
+                <div class="p-8 text-center text-slate-500">
+                    <p class="font-extrabold text-xs text-slate-800">No BED-2 Submissions Currently Awaiting Your Endorsement</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">All staff submissions have been reviewed or are still in draft state.</p>
+                </div>
+            @endif
         </div>
 
-        <!-- Division Indicators Summary Grid -->
+        <!-- Division Overview & Staff Grid -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
-                        <h3 class="font-extrabold text-base text-slate-900">All {{ $operatingUnit?->name }} Indicators</h3>
-                        <p class="text-xs text-slate-400">Total committed targets for FY {{ $currentYear }}</p>
+                        <h3 class="font-extrabold text-base text-slate-900">{{ $operatingUnit?->name }} FY {{ $currentYear }} BED-2 Status</h3>
+                        <p class="text-xs text-slate-400">Overall division target baseline overview</p>
                     </div>
-                    <a href="{{ route('bed2-plans.create') }}"
-                        class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-xl transition">
-                        + Add Target
-                    </a>
+                    <div class="flex items-center gap-2">
+                        <a href="{{ route('bed2-plans.create') }}"
+                            class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-xl transition">
+                            + Add Target
+                        </a>
+                        <a href="{{ route('bed2-plans.index', ['year' => $currentYear]) }}"
+                            class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition">
+                            View Full BED-2 &rarr;
+                        </a>
+                    </div>
                 </div>
 
-                <div class="divide-y divide-slate-100 max-h-80 overflow-y-auto pr-1">
-                    @forelse ($myPlans as $plan)
-                        <div class="py-3 flex items-center justify-between gap-3 text-xs">
-                            <div>
-                                <div class="flex items-center gap-1.5">
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">{{ $plan->pap?->code }}</span>
-                                    <span class="font-bold text-slate-800 line-clamp-1">{{ $plan->performanceIndicator?->name }}</span>
-                                </div>
-                                <span class="text-[11px] text-slate-400 mt-0.5 block">Target: {{ number_format($plan->annual_target, 2) }}</span>
-                            </div>
-                            <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold border shrink-0 {{ $plan->statusBadgeClass() }}">
-                                {{ $plan->statusLabel() }}
-                            </span>
+                @if ($totalIndicators > 0)
+                    @php
+                        $overallStatusBadge = match (true) {
+                            $pendingHeadCount > 0 => ['Pending Division Review', 'bg-amber-50 text-amber-800 border-amber-200'],
+                            $returnedCount > 0 => ['Returned for Revision', 'bg-rose-50 text-rose-800 border-rose-200'],
+                            $endorsedCount > 0 => ['Endorsed (Pending PMO)', 'bg-indigo-50 text-indigo-800 border-indigo-200'],
+                            $approvedCount > 0 => ['Approved Baseline', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
+                            default => ['Draft Plan', 'bg-slate-100 text-slate-700 border-slate-200'],
+                        };
+                    @endphp
+                    <div class="p-4 rounded-xl border border-slate-200/70 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1 text-xs">
+                            <p class="font-extrabold text-sm text-slate-900">
+                                FY {{ $currentYear }} Annual BED-2 Baseline
+                            </p>
+                            <p class="text-slate-500">
+                                <span class="font-bold text-slate-800">{{ $totalIndicators }} {{ \Illuminate\Support\Str::plural('Indicator', $totalIndicators) }}</span>
+                                &bull; Total Annual Commitment: <span class="font-mono font-extrabold text-slate-900">{{ number_format($totalAnnualTarget, 2) }}</span>
+                            </p>
                         </div>
-                    @empty
-                        <p class="text-xs text-slate-400 text-center py-6">No BED-2 targets encoded for this division yet.</p>
-                    @endforelse
-                </div>
+                        <span class="px-3 py-1 rounded-full text-[11px] font-extrabold border shrink-0 self-start sm:self-auto {{ $overallStatusBadge[1] }}">
+                            {{ $overallStatusBadge[0] }}
+                        </span>
+                    </div>
+                @else
+                    <p class="text-xs text-slate-400 text-center py-6">No BED-2 targets encoded for this division yet.</p>
+                @endif
             </div>
 
             <!-- Division Staff Card -->

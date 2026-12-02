@@ -182,7 +182,7 @@
                         <p class="text-xs text-slate-400 mt-0.5">Adjust annual commitment and monthly milestones.</p>
                     </div>
                     <!-- Shortcut Distribution Buttons -->
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <span class="text-[10px] text-slate-400 uppercase font-bold">Auto-Fill:</span>
                         <button type="button" onclick="distributeEvenly(12)"
                             class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[10px] transition">
@@ -192,12 +192,20 @@
                             class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[10px] transition">
                             4 Quarters Evenly
                         </button>
+                        <button type="button" id="editMaintBtn" onclick="distributeMaintained()"
+                            class="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[10px] transition">
+                            ∞ Recurring (Maintained)
+                        </button>
                     </div>
                 </div>
 
-                <!-- Annual Target Master Input & Balance Counter -->
+                @php
+                    $initialMode = old('target_mode', $bed2Plan->isMaintainedTarget() ? 'maintained' : 'cumulative');
+                @endphp
+
+                <!-- Annual Target Master Input, Mode Selector & Balance Counter -->
                 <div
-                    class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
                     <div>
                         <label class="block font-bold text-slate-800 uppercase tracking-wider text-xs mb-1">
                             Annual Physical Target Commitment <span class="text-rose-500">*</span>
@@ -208,6 +216,16 @@
                                 required
                                 class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white font-extrabold text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition">
                         </div>
+                    </div>
+                    <div>
+                        <label for="targetModeSelect" class="block font-bold text-slate-800 uppercase tracking-wider text-xs mb-1">
+                            Target Calculation Mode
+                        </label>
+                        <select name="target_mode" id="targetModeSelect" onchange="calculateTargets()"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition">
+                            <option value="cumulative" {{ $initialMode === 'cumulative' ? 'selected' : '' }}>Cumulative (Sum Months)</option>
+                            <option value="maintained" {{ $initialMode === 'maintained' ? 'selected' : '' }}>Recurring / Maintained (Snapshot)</option>
+                        </select>
                     </div>
                     <!-- Live Balance Indicator -->
                     <div class="p-3 rounded-xl border border-slate-200/70 bg-white flex items-center justify-between gap-3">
@@ -423,11 +441,12 @@
             const m10 = getMonthVal(10),
                 m11 = getMonthVal(11),
                 m12 = getMonthVal(12);
-            const q1 = m1 + m2 + m3;
-            const q2 = m4 + m5 + m6;
-            const q3 = m7 + m8 + m9;
-            const q4 = m10 + m11 + m12;
-            const total = q1 + q2 + q3 + q4;
+            const mode = document.getElementById('targetModeSelect')?.value || 'cumulative';
+            const q1 = mode === 'maintained' ? Math.max(m1, m2, m3) : (m1 + m2 + m3);
+            const q2 = mode === 'maintained' ? Math.max(m4, m5, m6) : (m4 + m5 + m6);
+            const q3 = mode === 'maintained' ? Math.max(m7, m8, m9) : (m7 + m8 + m9);
+            const q4 = mode === 'maintained' ? Math.max(m10, m11, m12) : (m10 + m11 + m12);
+            const total = m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10 + m11 + m12;
             document.getElementById('q1Subtotal').textContent = q1.toFixed(2);
             document.getElementById('q2Subtotal').textContent = q2.toFixed(2);
             document.getElementById('q3Subtotal').textContent = q3.toFixed(2);
@@ -436,8 +455,17 @@
             const annualInput = document.getElementById('annualTargetInput');
             const annual = parseFloat(annualInput.value) || 0;
             const diff = Math.abs(annual - total);
+            const months = [m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12];
+            const isMaintainedValid = mode === 'maintained'
+                && annual > 0
+                && months.some(v => Math.abs(v - annual) < 0.01)
+                && months.every(v => Math.abs(v) < 0.01 || Math.abs(v - annual) < 0.01);
             const balancePill = document.getElementById('balancePill');
-            if (diff < 0.01 && annual > 0) {
+            if (isMaintainedValid) {
+                balancePill.className =
+                    'px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-teal-100 text-teal-900 border border-teal-200';
+                balancePill.textContent = `✓ Maintained (${annual.toFixed(2)})`;
+            } else if (diff < 0.01 && annual > 0) {
                 balancePill.className =
                     'px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-200';
                 balancePill.textContent = '✓ Balanced (100% Allocated)';
@@ -445,6 +473,10 @@
                 balancePill.className =
                     'px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-slate-100 text-slate-600 border border-slate-200';
                 balancePill.textContent = 'Enter Target';
+            } else if (mode === 'maintained') {
+                balancePill.className =
+                    'px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-amber-100 text-amber-900 border border-amber-300';
+                balancePill.textContent = `⚠️ Set active months to ${annual.toFixed(2)}`;
             } else {
                 const remainder = (annual - total).toFixed(2);
                 balancePill.className =
@@ -453,10 +485,68 @@
             }
         }
 
-        function distributeEvenly(parts) {
+        let prevEditMonths = null;
+
+        function syncEditMaintBtn() {
+            const btn = document.getElementById('editMaintBtn');
+            const mode = document.getElementById('targetModeSelect')?.value || 'cumulative';
+            if (!btn) return;
+            if (mode === 'maintained') {
+                btn.className = 'px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg font-bold text-[10px] transition';
+                btn.textContent = '↺ Undo Maintained (Cumulative)';
+            } else {
+                btn.className = 'px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[10px] transition';
+                btn.textContent = '∞ Recurring (Maintained)';
+            }
+        }
+
+        function distributeMaintained() {
+            const modeSelect = document.getElementById('targetModeSelect');
+            const currentMode = modeSelect?.value || 'cumulative';
+            if (currentMode === 'maintained') {
+                if (prevEditMonths) {
+                    for (let i = 1; i <= 12; i++) {
+                        const el = document.querySelector(`input[name="m${i}_target"]`);
+                        if (el && prevEditMonths[i] !== undefined) el.value = prevEditMonths[i];
+                    }
+                    prevEditMonths = null;
+                } else {
+                    for (let i = 1; i <= 12; i++) {
+                        const el = document.querySelector(`input[name="m${i}_target"]`);
+                        if (el) el.value = '0.00';
+                    }
+                }
+                if (modeSelect) modeSelect.value = 'cumulative';
+                syncEditMaintBtn();
+                calculateTargets();
+                return;
+            }
             const annual = parseFloat(document.getElementById('annualTargetInput').value) || 0;
             if (annual <= 0) {
-                alert('Please enter an Annual Physical Target first.');
+                appAlert('Please enter an Annual Physical Target first.', 'Annual Target Required', 'amber');
+                return;
+            }
+            prevEditMonths = {};
+            for (let i = 1; i <= 12; i++) {
+                prevEditMonths[i] = document.querySelector(`input[name="m${i}_target"]`)?.value ?? '0.00';
+            }
+            if (modeSelect) modeSelect.value = 'maintained';
+            for (let i = 1; i <= 12; i++) {
+                const el = document.querySelector(`input[name="m${i}_target"]`);
+                if (el) el.value = annual.toFixed(2);
+            }
+            syncEditMaintBtn();
+            calculateTargets();
+        }
+
+        function distributeEvenly(parts) {
+            prevEditMonths = null;
+            const modeSelect = document.getElementById('targetModeSelect');
+            if (modeSelect) modeSelect.value = 'cumulative';
+            syncEditMaintBtn();
+            const annual = parseFloat(document.getElementById('annualTargetInput').value) || 0;
+            if (annual <= 0) {
+                appAlert('Please enter an Annual Physical Target first.', 'Annual Target Required', 'amber');
                 return;
             }
             if (parts === 12) {
@@ -494,6 +584,7 @@
         }
 
         document.addEventListener('DOMContentLoaded', () => {
+            syncEditMaintBtn();
             calculateTargets();
         });
     </script>

@@ -157,11 +157,17 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $pendingUnlockRequests->count() + $returnedPlans }} <span
+                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $pendingUnlockRequests->count() + $pendingMonthlyReportsCount + $returnedPlans }} <span
                             class="text-sm font-semibold text-slate-400">Total</span></h3>
-                    <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span class="text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded-lg">{{ $returnedPlans }} Returned</span>
-                        <span class="text-slate-400 font-medium">{{ $pendingUnlockRequests->count() }} Inquiries</span>
+                    <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                        <a href="{{ route('monthly-reports.index', ['year' => $currentYear]) }}"
+                            class="text-indigo-700 font-bold bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded-lg transition">
+                            {{ $pendingMonthlyReportsCount }} Monthly
+                        </a>
+                        <a href="{{ route('unlock-requests.index') }}"
+                            class="text-amber-700 hover:text-amber-800 font-bold transition">
+                            {{ $pendingUnlockRequests->count() }} Unlocks &rarr;
+                        </a>
                     </div>
                 </div>
             </div>

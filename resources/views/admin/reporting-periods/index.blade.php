@@ -92,6 +92,25 @@
                 </div>
 
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0 relative z-10">
+                    @if ($activePeriod->status === 'open')
+                        <form method="POST" action="{{ route('admin.reporting-periods.notify', $activePeriod) }}"
+                            class="inline"
+                            data-confirm="Send a monthly reporting reminder email to all active Division Heads and Encoders?"
+                            data-confirm-title="Broadcast Monthly Reminder"
+                            data-confirm-button="Send Reminder"
+                            data-confirm-tone="indigo">
+                            @csrf
+                            <button type="submit"
+                                class="w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-2">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                </svg>
+                                <span>Remind Divisions</span>
+                            </button>
+                        </form>
+                    @endif
+
                     <button type="button" onclick="openEditModal({{ json_encode($activePeriod) }})"
                         class="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition border border-white/10 flex items-center justify-center gap-2">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -308,6 +327,21 @@
                                 </td>
 
                                 <td class="p-4 text-right space-x-2 whitespace-nowrap">
+                                    @if ($p->status === 'open')
+                                        <form method="POST" action="{{ route('admin.reporting-periods.notify', $p) }}"
+                                            class="inline"
+                                            data-confirm="Send a monthly accomplishment reminder email to all active Division Heads and Encoders?"
+                                            data-confirm-title="Remind Divisions"
+                                            data-confirm-button="Send Reminder"
+                                            data-confirm-tone="indigo">
+                                            @csrf
+                                            <button type="submit"
+                                                class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200 font-extrabold text-[11px] transition">
+                                                Remind
+                                            </button>
+                                        </form>
+                                    @endif
+
                                     <!-- One-click Activate / Deactivate Toggle -->
                                     <form method="POST"
                                         action="{{ route('admin.reporting-periods.toggle-active', $p) }}" class="inline">
@@ -450,6 +484,18 @@
                         <span class="block text-[11px] font-normal text-emerald-800">
                             This immediately displays this period on the homepage portal advisory bulletin and activates
                             physical submission.
+                        </span>
+                    </label>
+                </div>
+
+                <div class="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl flex items-start gap-2.5">
+                    <input type="hidden" name="notify_divisions" value="0">
+                    <input type="checkbox" name="notify_divisions" id="create_notify_divisions" value="1" checked
+                        class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                    <label for="create_notify_divisions" class="cursor-pointer font-bold text-indigo-950">
+                        Email notice to all OU Heads &amp; Encoders when opened
+                        <span class="block text-[11px] font-normal text-indigo-800">
+                            Automatically broadcasts the schedule and Monthly Reports link when Workflow Status is set to Open.
                         </span>
                     </label>
                 </div>

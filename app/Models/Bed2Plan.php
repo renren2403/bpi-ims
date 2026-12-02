@@ -14,12 +14,16 @@ class Bed2Plan extends Model
 
     protected $table = 'bed2_plans';
 
+    public const MODE_CUMULATIVE = 'cumulative';
+    public const MODE_MAINTAINED = 'maintained';
+
     protected $fillable = [
         'operating_unit_id',
         'pap_id',
         'performance_indicator_id',
         'year',
         'annual_target',
+        'target_mode',
         'q1_target',
         'q2_target',
         'q3_target',
@@ -195,11 +199,106 @@ class Bed2Plan extends Model
     }
 
     /**
-     * Check if monthly milestone targets strictly balance against the annual commitment.
+     * Calculate Q1-Q4 targets from m1..m12 according to cumulative vs maintained mode.
+     *
+     * @param  array<string, float>  $mTargets
+     * @return array{q1_target: float, q2_target: float, q3_target: float, q4_target: float}
+     */
+    public static function computeQuarterTargets(array $mTargets, string $targetMode = self::MODE_CUMULATIVE): array
+    {
+        $m = static fn (int $idx): float => (float) ($mTargets["m{$idx}_target"] ?? 0);
+
+        if ($targetMode === self::MODE_MAINTAINED) {
+            return [
+                'q1_target' => max($m(1), $m(2), $m(3)),
+                'q2_target' => max($m(4), $m(5), $m(6)),
+                'q3_target' => max($m(7), $m(8), $m(9)),
+                'q4_target' => max($m(10), $m(11), $m(12)),
+            ];
+        }
+
+        return [
+            'q1_target' => $m(1) + $m(2) + $m(3),
+            'q2_target' => $m(4) + $m(5) + $m(6),
+            'q3_target' => $m(7) + $m(8) + $m(9),
+            'q4_target' => $m(10) + $m(11) + $m(12),
+        ];
+    }
+
+    /**
+     * Check whether this indicator follows a continuous maintained/recurring target
+     * (every month or quarter carries the same non-cumulative commitment as annual_target).
+     */
+    public function isMaintainedTarget(): bool
+    {
+        if ($this->target_mode === self::MODE_MAINTAINED) {
+            return true;
+        }
+
+        return $this->matchesMaintainedPattern();
+    }
+
+    /**
+     * Detect whether monthly/quarterly targets follow the recurring/maintained pattern.
+     */
+    public function matchesMaintainedPattern(): bool
+    {
+        $annual = (float) $this->annual_target;
+        if ($annual <= 0) {
+            return false;
+        }
+
+        $months = [
+            (float) $this->m1_target, (float) $this->m2_target, (float) $this->m3_target,
+            (float) $this->m4_target, (float) $this->m5_target, (float) $this->m6_target,
+            (float) $this->m7_target, (float) $this->m8_target, (float) $this->m9_target,
+            (float) $this->m10_target, (float) $this->m11_target, (float) $this->m12_target,
+        ];
+
+        $allMonthsMatchAnnual = collect($months)->every(
+            fn (float $val): bool => abs($val - $annual) < 0.01
+        );
+
+        if ($allMonthsMatchAnnual) {
+            return true;
+        }
+
+        $quarters = [
+            (float) $this->q1_target, (float) $this->q2_target,
+            (float) $this->q3_target, (float) $this->q4_target,
+        ];
+
+        return collect($quarters)->every(fn (float $val): bool => abs($val - $annual) < 0.01)
+            && collect($months)->every(fn (float $val): bool => abs($val) < 0.01 || abs($val - $annual) < 0.01);
+    }
+
+    /**
+     * Check if monthly milestone targets strictly balance against the annual commitment
+     * (either cumulative sum matches annual target, or valid recurring/maintained allocation).
      */
     public function isBalanced(): bool
     {
-        return abs($this->balanceVariance()) < 0.01;
+        $annual = (float) $this->annual_target;
+
+        if ($this->target_mode === self::MODE_MAINTAINED) {
+            if ($annual <= 0) {
+                return abs($this->monthlySum()) < 0.01;
+            }
+
+            $months = [
+                (float) $this->m1_target, (float) $this->m2_target, (float) $this->m3_target,
+                (float) $this->m4_target, (float) $this->m5_target, (float) $this->m6_target,
+                (float) $this->m7_target, (float) $this->m8_target, (float) $this->m9_target,
+                (float) $this->m10_target, (float) $this->m11_target, (float) $this->m12_target,
+            ];
+
+            $hasScheduledMonth = collect($months)->contains(fn (float $val): bool => abs($val - $annual) < 0.01);
+            $allWithinTarget = collect($months)->every(fn (float $val): bool => abs($val) < 0.01 || abs($val - $annual) < 0.01);
+
+            return $hasScheduledMonth && $allWithinTarget;
+        }
+
+        return $this->matchesMaintainedPattern() || abs($this->balanceVariance()) < 0.01;
     }
 
     /**

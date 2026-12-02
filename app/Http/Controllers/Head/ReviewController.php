@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -175,6 +176,16 @@ class ReviewController extends Controller
                 ->first()
             : null;
 
+        $pendingReturnRemark = $pendingPlans
+            ->pluck('remarks')
+            ->map(fn (?string $remark): string => trim((string) $remark))
+            ->first(fn (string $remark): bool => str_starts_with($remark, 'Returned by Division Chief:'));
+
+        $hasPendingReturnRemarks = $pendingReturnRemark !== null;
+        $pendingReturnRemarkText = $pendingReturnRemark
+            ? trim(Str::after($pendingReturnRemark, 'Returned by Division Chief:'))
+            : null;
+
         $availableYears = $this->resolveAvailableYears();
         $paps = PAP::where('is_active', true)->orderBy('code')->get();
 
@@ -186,7 +197,10 @@ class ReviewController extends Controller
             'statusTab',
             'metrics',
             'plans',
+            'pendingPlans',
             'overallComment',
+            'hasPendingReturnRemarks',
+            'pendingReturnRemarkText',
             'pendingIndicatorCount',
             'totalPendingTarget',
             'unbalancedPendingCount',
@@ -311,6 +325,11 @@ class ReviewController extends Controller
         Bed2DraftComment::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->delete();
+
+        Bed2Plan::where('operating_unit_id', $ouId)
+            ->where('year', $year)
+            ->where('remarks', 'like', 'Returned by Division Chief:%')
+            ->update(['remarks' => null]);
 
         return response()->json(['success' => true]);
     }

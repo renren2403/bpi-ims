@@ -12,6 +12,7 @@ class PerformanceIndicator extends Model
         'pap_id',
         'operating_unit_id',
         'sub_program',
+        'sub_group',
         'activity',
         'sub_activity',
         'code',

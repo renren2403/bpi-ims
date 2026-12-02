@@ -3,6 +3,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
+use App\Models\MonthlyReport;
 use App\Models\OperatingUnit;
 use App\Models\PerformanceIndicator;
 use App\Models\ReportingPeriod;
@@ -59,6 +60,12 @@ class DashboardController extends Controller
             ->latest()
             ->take(6)
             ->get();
+        $pendingMonthlyReportsCount = MonthlyReport::where('year', $currentYear)
+            ->whereIn('status', ['head_approved', 'submitted'])
+            ->count();
+        $evaluatedMonthlyReportsCount = MonthlyReport::where('year', $currentYear)
+            ->where('status', 'evaluated')
+            ->count();
         return view('dashboard.admin', compact(
             'activeCycle',
             'currentYear',
@@ -77,7 +84,9 @@ class DashboardController extends Controller
             'returnedPlans',
             'pendingUnlockRequests',
             'recentAuditLogs',
-            'recentBed2Plans'
+            'recentBed2Plans',
+            'pendingMonthlyReportsCount',
+            'evaluatedMonthlyReportsCount'
         ));
     }
     /**
@@ -89,11 +98,45 @@ class DashboardController extends Controller
         $currentYear = $activeCycle?->year ?? (int) date('Y');
         $now = Carbon::now();
         // BED-2 Plans awaiting PMO sign-off (endorsed by division heads)
-        $pendingPmoPlans = Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'headApprovedBy', 'submittedBy'])
+        $pendingPmoPlans = Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'headApprovedBy', 'submittedBy', 'comments'])
             ->where('year', $currentYear)
             ->where('status', 'head_approved')
             ->latest()
             ->get();
+        $pendingPmoSubmissions = $pendingPmoPlans
+            ->groupBy(fn (Bed2Plan $plan): string => "{$plan->operating_unit_id}:{$plan->year}")
+            ->map(function ($group): array {
+                $first = $group->first();
+                $latest = $group->sortByDesc('updated_at')->first();
+                $unbalancedCount = $group->filter(fn (Bed2Plan $plan): bool => ! $plan->isBalanced())->count();
+                $cellCommentsCount = $group->sum(fn (Bed2Plan $plan): int => $plan->comments->count());
+                $hasOverallComment = Bed2DraftComment::where('operating_unit_id', $first->operating_unit_id)
+                    ->where('year', $first->year)
+                    ->pluck('comment')
+                    ->contains(fn (?string $comment): bool => trim((string) $comment) !== '');
+                $hasReturnRemarks = $group->contains(function (Bed2Plan $plan): bool {
+                    $remarks = trim((string) $plan->remarks);
+
+                    return str_starts_with($remarks, 'Returned by Division Chief:') || str_starts_with($remarks, 'Returned by PMO:');
+                });
+
+                return [
+                    'operating_unit' => $first->operatingUnit,
+                    'year' => (int) $first->year,
+                    'indicator_count' => $group->count(),
+                    'pap_count' => $group->pluck('pap_id')->filter()->unique()->count(),
+                    'pap_codes' => $group->pluck('pap.code')->filter()->unique()->values()->all(),
+                    'total_annual_target' => (float) $group->sum('annual_target'),
+                    'endorsed_by' => $latest?->headApprovedBy?->name ?? 'Division Chief',
+                    'endorsed_at' => $latest?->updated_at,
+                    'unbalanced_count' => $unbalancedCount,
+                    'is_balanced' => $unbalancedCount === 0,
+                    'comment_count' => $cellCommentsCount,
+                    'has_comments' => $cellCommentsCount > 0 || $hasOverallComment || $hasReturnRemarks,
+                ];
+            })
+            ->sortByDesc(fn (array $submission): int => $submission['endorsed_at']?->timestamp ?? 0)
+            ->values();
         $yearEvalQuery = Bed2Plan::where('year', $currentYear);
         $pendingPmoBedCount = Bed2Plan::countWholeSubmissions($yearEvalQuery, 'head_approved');
         $approvedPlansCount = Bed2Plan::countWholeSubmissions($yearEvalQuery, 'approved');
@@ -118,11 +161,20 @@ class DashboardController extends Controller
         $totalOUs = $operatingUnits->count();
         $clearedOUsCount = $operatingUnits->where('approved_plans_count', '>', 0)->count();
         $pendingUnlockCount = UnlockRequest::where('status', 'pending')->count();
+        $pendingMonthlyReports = MonthlyReport::with(['operatingUnit', 'submittedBy', 'headApprovedBy'])
+            ->where('year', $currentYear)
+            ->whereIn('status', ['head_approved', 'submitted'])
+            ->latest()
+            ->get();
+        $evaluatedMonthlyCount = MonthlyReport::where('year', $currentYear)
+            ->where('status', 'evaluated')
+            ->count();
         return view('dashboard.evaluator', compact(
             'activeCycle',
             'currentYear',
             'now',
             'pendingPmoPlans',
+            'pendingPmoSubmissions',
             'pendingPmoBedCount',
             'approvedPlansCount',
             'returnedPlansCount',
@@ -131,7 +183,9 @@ class DashboardController extends Controller
             'operatingUnits',
             'totalOUs',
             'clearedOUsCount',
-            'pendingUnlockCount'
+            'pendingUnlockCount',
+            'pendingMonthlyReports',
+            'evaluatedMonthlyCount'
         ));
     }
     /**
@@ -166,6 +220,13 @@ class DashboardController extends Controller
         $returnedCount = $myPlans->where('status', 'returned')->isNotEmpty() ? 1 : 0;
         $totalAnnualTarget = (float) $myPlans->sum('annual_target');
         $activeReportingPeriod = $activeCycle;
+        $pendingMonthlyHeadReport = $operatingUnit
+            ? MonthlyReport::where('operating_unit_id', $operatingUnit->id)
+                ->where('year', $currentYear)
+                ->where('status', 'submitted')
+                ->orderByDesc('month')
+                ->first()
+            : null;
         return view('dashboard.head', compact(
             'user',
             'operatingUnit',
@@ -182,7 +243,8 @@ class DashboardController extends Controller
             'returnedCount',
             'totalIndicators',
             'totalAnnualTarget',
-            'staffMembers'
+            'staffMembers',
+            'pendingMonthlyHeadReport'
         ));
     }
     /**
@@ -218,6 +280,13 @@ class DashboardController extends Controller
                 ->where('year', $currentYear)
                 ->first()
             : null;
+        $currentMonthNumber = $activeCycle?->month ?? (int) date('n');
+        $currentMonthlyReport = $operatingUnit
+            ? MonthlyReport::where('operating_unit_id', $operatingUnit->id)
+                ->where('year', $currentYear)
+                ->where('month', $currentMonthNumber)
+                ->first()
+            : null;
         return view('dashboard.encoder', compact(
             'user',
             'operatingUnit',
@@ -234,7 +303,9 @@ class DashboardController extends Controller
             'returnedCount',
             'totalIndicators',
             'totalAnnualTarget',
-            'overallComment'
+            'overallComment',
+            'currentMonthNumber',
+            'currentMonthlyReport'
         ));
     }
     public function executive(Request $request): View

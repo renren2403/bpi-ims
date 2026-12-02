@@ -161,6 +161,54 @@
             </div>
         </div>
 
+        <!-- Live Monthly Accomplishment Quick Card -->
+        @if ($approvedBedCount > 0)
+            @php
+                $encMonthLabel = $activeCycle?->name ?? (\Carbon\Carbon::create()->month($currentMonthNumber)->format('F') . " {$currentYear}");
+                $encPeriodOpen = $activeCycle && $activeCycle->status === 'open';
+                $encReportStatus = $currentMonthlyReport?->status ?? 'draft';
+            @endphp
+            <div class="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl {{ $encPeriodOpen ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }} flex items-center justify-center shrink-0">
+                        📊
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h4 class="font-extrabold text-sm text-slate-900">Monthly Physical Accomplishment ({{ $encMonthLabel }})</h4>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase {{ $encPeriodOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600' }}">
+                                {{ $encPeriodOpen ? 'Window Open' : 'Window Closed' }}
+                            </span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-blue-50 text-blue-800 border border-blue-200/70">
+                                Report: {{ str_replace('_', ' ', $encReportStatus) }}
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            @if ($encReportStatus === 'returned' && $currentMonthlyReport?->remarks)
+                                Revision requested: {{ $currentMonthlyReport->remarks }}
+                            @elseif ($encPeriodOpen)
+                                Your FY {{ $currentYear }} BED-2 baseline is approved. Encode actual monthly outputs and Root Cause Analysis if below 100%.
+                            @else
+                                Reporting period is currently closed. Request an unlock if late revisions are needed.
+                            @endif
+                        </p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    @if (! $encPeriodOpen)
+                        <a href="{{ route('unlock-requests.index', ['year' => $currentYear, 'month' => $currentMonthNumber]) }}"
+                            class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition whitespace-nowrap">
+                            Request Unlock
+                        </a>
+                    @endif
+                    <a href="{{ route('monthly-reports.index', ['year' => $currentYear, 'month' => $currentMonthNumber]) }}"
+                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition whitespace-nowrap">
+                        Open Monthly Sheet &rarr;
+                    </a>
+                </div>
+            </div>
+        @endif
+
         @if ($returnedCount > 0 || ($overallComment ?? null))
             <!-- Returned / Review Comment Alert Box -->
             <div class="p-4 rounded-2xl {{ $returnedCount > 0 ? 'bg-rose-50 border-rose-200' : 'bg-indigo-50 border-indigo-200' }} border flex items-start gap-3">
@@ -172,7 +220,7 @@
                 </div>
                 <div class="flex-1">
                     @if ($returnedCount > 0)
-                        <h4 class="font-extrabold text-sm text-rose-900">1 BED-2 Returned for Revision <span class="font-semibold text-rose-700">({{ $returnedCount }} indicator(s))</span></h4>
+                        <h4 class="font-extrabold text-sm text-rose-900">1 BED-2 Returned for Revision</h4>
                         <p class="text-xs text-rose-700 mt-0.5">Please open your BED-2 draft to review the Division Chief's remarks or cell comments, make the necessary corrections, and re-submit your FY {{ $currentYear }} BED-2 as one whole submission.</p>
                     @else
                         <h4 class="font-extrabold text-sm text-indigo-900">Division Chief Overall Comment on FY {{ $currentYear }} BED-2</h4>
@@ -223,7 +271,10 @@
                             </a>
                             @if ($operatingUnit)
                                 <form action="{{ route('bed2-plans.batch-submit-head') }}" method="POST"
-                                    onsubmit="return confirm('Submit your FY {{ $currentYear }} BED-2 ({{ $submittableCount }} indicator(s)) to Division Chief for review?');">
+                                    data-confirm="Submit your FY {{ $currentYear }} BED-2 to Division Chief for review?"
+                                    data-confirm-title="Submit BED-2 to Division Chief"
+                                    data-confirm-button="Submit BED-2"
+                                    data-confirm-tone="amber">
                                     @csrf
                                     <input type="hidden" name="year" value="{{ $currentYear }}">
                                     <input type="hidden" name="operating_unit_id" value="{{ $operatingUnit->id }}">

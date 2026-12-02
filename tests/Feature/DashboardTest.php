@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Bed2Plan;
+use App\Models\MonthlyReport;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
@@ -123,9 +124,15 @@ class DashboardTest extends TestCase
     public function test_evaluator_dashboard_renders_queue_for_evaluator(): void
     {
         $pap = PAP::create(['code' => 'A.01.a', 'name' => 'Pest Detection', 'is_active' => true]);
-        $indicator = PerformanceIndicator::create([
+        $indicator1 = PerformanceIndicator::create([
             'pap_id' => $pap->id,
             'name' => 'Hectares surveyed',
+            'target_type' => 'cumulative',
+            'is_active' => true,
+        ]);
+        $indicator2 = PerformanceIndicator::create([
+            'pap_id' => $pap->id,
+            'name' => 'Samples analyzed',
             'target_type' => 'cumulative',
             'is_active' => true,
         ]);
@@ -133,9 +140,23 @@ class DashboardTest extends TestCase
         Bed2Plan::create([
             'operating_unit_id' => $this->cpmd->id,
             'pap_id' => $pap->id,
-            'performance_indicator_id' => $indicator->id,
+            'performance_indicator_id' => $indicator1->id,
             'year' => (int) date('Y'),
             'annual_target' => 500,
+            'q1_target' => 500,
+            'm1_target' => 500,
+            'status' => 'head_approved',
+            'head_approved_by' => $this->headUser->id,
+        ]);
+
+        Bed2Plan::create([
+            'operating_unit_id' => $this->cpmd->id,
+            'pap_id' => $pap->id,
+            'performance_indicator_id' => $indicator2->id,
+            'year' => (int) date('Y'),
+            'annual_target' => 300,
+            'q1_target' => 300,
+            'm1_target' => 300,
             'status' => 'head_approved',
             'head_approved_by' => $this->headUser->id,
         ]);
@@ -143,9 +164,15 @@ class DashboardTest extends TestCase
         $response = $this->actingAs($this->evaluatorUser)->get(route('evaluator.dashboard'));
 
         $response->assertOk();
+        $response->assertSee('id="appSidebar"', false);
+        $response->assertSee('id="sidebarToggleBtn"', false);
         $response->assertSee('Performance Review');
-        $response->assertSee('Hectares surveyed');
-        $response->assertSee('500.00');
+        $response->assertSee('1 Submission');
+        $response->assertSee('2 Indicators');
+        $response->assertSee('800.00');
+        $response->assertSee(route('bed2-plans.batch-pmo-approve'), false);
+        $response->assertDontSee('Hectares surveyed');
+        $response->assertSee('Approve BED-2');
     }
 
     public function test_head_dashboard_renders_scoped_data_for_division_chief(): void
@@ -173,7 +200,9 @@ class DashboardTest extends TestCase
         $response->assertOk();
         $response->assertSee('Division Chief Command Desk');
         $response->assertSee('Crop Pest Management Division');
-        $response->assertSee('Samples processed');
+        $response->assertSee('Waiting for Chief Endorsement');
+        $response->assertSee('1 Indicator');
+        $response->assertDontSee('Samples processed');
         $response->assertSee('250.00');
         $response->assertSee('Jose Dalisay'); // Division staff encoder
     }
@@ -316,5 +345,76 @@ class DashboardTest extends TestCase
         $response->assertOk();
         // Now that the permission is granted, it dynamically shows on the sidebar!
         $response->assertSee(route('admin.roles-permissions.index'), false);
+    }
+
+    public function test_dashboards_and_topbar_surface_live_reporting_period_and_monthly_queues(): void
+    {
+        $year = (int) date('Y');
+        ReportingPeriod::query()->update(['is_active' => false, 'status' => 'closed']);
+        $period = ReportingPeriod::create([
+            'name' => "FY {$year} - March",
+            'year' => $year,
+            'month' => 3,
+            'window_start' => now()->subDays(1),
+            'window_end' => now()->addDays(4),
+            'status' => 'open',
+            'is_active' => true,
+        ]);
+
+        $pap = PAP::create(['code' => 'A.02.a', 'name' => 'Seed Quality', 'is_active' => true]);
+        $indicator = PerformanceIndicator::create([
+            'pap_id' => $pap->id,
+            'name' => 'Seed lots tested',
+            'target_type' => 'cumulative',
+            'is_active' => true,
+        ]);
+
+        Bed2Plan::create([
+            'operating_unit_id' => $this->cpmd->id,
+            'pap_id' => $pap->id,
+            'performance_indicator_id' => $indicator->id,
+            'year' => $year,
+            'annual_target' => 120,
+            'm3_target' => 20,
+            'q1_target' => 20,
+            'status' => 'approved',
+            'pmo_approved_by' => $this->evaluatorUser->id,
+        ]);
+
+        MonthlyReport::create([
+            'operating_unit_id' => $this->cpmd->id,
+            'reporting_period_id' => $period->id,
+            'year' => $year,
+            'month' => 3,
+            'status' => 'submitted',
+            'submitted_by' => $this->encoderUser->id,
+            'submitted_at' => now(),
+        ]);
+
+        $encoderRes = $this->actingAs($this->encoderUser)->get(route('encoder.dashboard'));
+        $encoderRes->assertOk();
+        $encoderRes->assertSee("FY {$year} - March");
+        $encoderRes->assertSee('Open Window');
+        $encoderRes->assertSee('Monthly Physical Accomplishment');
+        $encoderRes->assertSee(route('monthly-reports.index', ['year' => $year, 'month' => 3]));
+
+        $headRes = $this->actingAs($this->headUser)->get(route('head.dashboard'));
+        $headRes->assertOk();
+        $headRes->assertSee('Monthly Accomplishment Report Pending Your Endorsement');
+
+        MonthlyReport::where('operating_unit_id', $this->cpmd->id)->update([
+            'status' => 'head_approved',
+            'head_approved_by' => $this->headUser->id,
+            'head_approved_at' => now(),
+        ]);
+
+        $evalRes = $this->actingAs($this->evaluatorUser)->get(route('evaluator.dashboard'));
+        $evalRes->assertOk();
+        $evalRes->assertSee('Monthly Accomplishment Reports Queue');
+        $evalRes->assertSee('Endorsed by Head');
+
+        $adminRes = $this->actingAs($this->adminUser)->get(route('admin.dashboard'));
+        $adminRes->assertOk();
+        $adminRes->assertSee(route('unlock-requests.index'), false);
     }
 }

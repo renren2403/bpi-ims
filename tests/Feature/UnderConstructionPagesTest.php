@@ -42,10 +42,11 @@ class UnderConstructionPagesTest extends TestCase
         $response->assertRedirect(route('login'));
     }
 
-    #[TestWith(['monthly-reports.index', 'Monthly Reports'])]
-    #[TestWith(['unlock-requests.index', 'Unlock Requests'])]
+    #[TestWith(['monthly-reports.index', 'monthly-reports.index', 'Monthly Physical Accomplishment Report'])]
+    #[TestWith(['unlock-requests.index', 'unlock-requests.index', 'Unlock Requests'])]
     public function test_authenticated_workspace_user_can_view_workspace_under_construction_pages(
         string $routeName,
+        string $expectedView,
         string $expectedTitle,
     ): void {
         $encoder = $this->createUserWithRole('encoder');
@@ -53,11 +54,8 @@ class UnderConstructionPagesTest extends TestCase
         $response = $this->actingAs($encoder)->get(route($routeName));
 
         $response->assertOk()
-            ->assertViewIs('under-construction')
-            ->assertSee($expectedTitle)
-            ->assertSee('Under Construction')
-            ->assertSee('This Page Is Under Construction')
-            ->assertSee(route('dashboard'), false);
+            ->assertViewIs($expectedView)
+            ->assertSee($expectedTitle);
     }
 
     #[TestWith(['encoder'])]

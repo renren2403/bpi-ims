@@ -63,15 +63,37 @@
             scrollbar-width: thin;
             scrollbar-color: #cbd5e1 #f1f5f9;
         }
+
+        #appSidebar {
+            transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1), opacity 150ms ease;
+        }
+
+        html.sidebar-collapsed #appSidebar {
+            width: 0 !important;
+            border-right-width: 0 !important;
+            opacity: 0 !important;
+            pointer-events: none;
+        }
     </style>
+    <script>
+        (function() {
+            try {
+                if (localStorage.getItem('bpi_ims_sidebar_collapsed') === '1') {
+                    document.documentElement.classList.add('sidebar-collapsed');
+                }
+            } catch (e) {}
+        })();
+    </script>
 </head>
 
 <body
     class="bg-[#f8fafc] text-slate-800 flex h-screen overflow-hidden antialiased selection:bg-emerald-500 selection:text-white">
     <!-- 1. MODERN SLEEK FLOATING SIDEBAR (Top-Left & Bottom-Left Anchored) -->
-    <aside
-        class="w-64 bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 z-20 shadow-[1px_0_10px_rgba(0,0,0,0.02)]">
-        <div>
+    <div id="appSidebarShell" class="relative shrink-0 z-30 flex h-screen">
+    <aside id="appSidebar"
+        class="w-64 bg-white border-r border-slate-200/80 overflow-hidden shrink-0 z-20 shadow-[1px_0_10px_rgba(0,0,0,0.02)]">
+        <div class="w-64 h-full flex flex-col justify-between">
+        <div class="flex-1 overflow-y-auto min-h-0">
             <!-- Top-Left Corner Brand Badge -->
             <a href="{{ route('dashboard') }}"
                 class="h-16 flex items-center px-5 gap-3 border-b border-slate-100 hover:bg-slate-50/50 transition">
@@ -232,6 +254,16 @@
                         @endif
 
                         @if ($canViewReports)
+                            @php
+                                $sidebarActivePeriod = \App\Models\ReportingPeriod::where('status', 'open')
+                                    ->orderByDesc('is_active')
+                                    ->orderByDesc('year')
+                                    ->orderByDesc('month')
+                                    ->first();
+                                $sidebarMonthBadge = $sidebarActivePeriod
+                                    ? \Illuminate\Support\Carbon::create()->month($sidebarActivePeriod->month)->format('M')
+                                    : 'Closed';
+                            @endphp
                             <a href="{{ route('monthly-reports.index') }}"
                                 class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition {{ request()->routeIs('monthly-reports.*') ? 'bg-emerald-50 text-emerald-800 shadow-sm border border-emerald-200/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
                                 <div class="flex items-center gap-2.5">
@@ -243,11 +275,18 @@
                                     <span>Monthly Reports</span>
                                 </div>
                                 <span
-                                    class="px-2 py-0.5 text-[10px] font-extrabold bg-blue-100 text-blue-700 rounded-full">{{ date('M') }}</span>
+                                    class="px-2 py-0.5 text-[10px] font-extrabold rounded-full {{ $sidebarActivePeriod ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500' }}">{{ $sidebarMonthBadge }}</span>
                             </a>
                         @endif
 
                         @if ($canViewUnlockRequests)
+                            @php
+                                $sidebarUnlockQuery = \App\Models\UnlockRequest::where('status', 'pending');
+                                if ($sidebarUser && ! ($isSuperadminOrAdmin || $isEvaluator || $sidebarUser->hasRole('higher-up') || $sidebarUser->can('unlock_requests.review') || $sidebarUser->can('bed2.manage_all_units'))) {
+                                    $sidebarUnlockQuery->where('operating_unit_id', $sidebarUser->operating_unit_id);
+                                }
+                                $pendingUnlockSidebarCount = $sidebarUnlockQuery->count();
+                            @endphp
                             <a href="{{ route('unlock-requests.index') }}"
                                 class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition {{ request()->routeIs('unlock-requests.*') ? 'bg-emerald-50 text-emerald-800 shadow-sm border border-emerald-200/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
                                 <div class="flex items-center gap-2.5">
@@ -258,8 +297,10 @@
                                     </svg>
                                     <span>Unlock Requests</span>
                                 </div>
-                                <span
-                                    class="px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 rounded-full">2</span>
+                                @if ($pendingUnlockSidebarCount > 0)
+                                    <span
+                                        class="px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 rounded-full">{{ $pendingUnlockSidebarCount }}</span>
+                                @endif
                             </a>
                         @endif
                     </nav>
@@ -468,10 +509,27 @@
                 </form>
             </div>
         </div>
+        </div>
     </aside>
 
+    <!-- Border Lid Handle to Hide / Unhide Sidebar -->
+    <button type="button" id="sidebarToggleBtn" onclick="toggleAppSidebar()"
+        data-tooltip="Hide sidebar"
+        aria-label="Toggle sidebar"
+        aria-controls="appSidebar"
+        aria-expanded="true"
+        class="absolute left-full -ml-px top-1/2 -translate-y-1/2 w-5 h-14 bg-white hover:bg-emerald-50 border border-l-0 border-slate-200/90 hover:border-emerald-300 rounded-r-xl shadow-sm text-slate-400 hover:text-emerald-700 flex items-center justify-center transition focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
+        <svg id="sidebarIconHide" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
+        </svg>
+        <svg id="sidebarIconShow" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+        </svg>
+    </button>
+    </div>
+
     <!-- 2. MAIN WORKSPACE WITH CORNER-OPTIMIZED TOPBAR & CONTAINER -->
-    <div class="flex-1 flex flex-col h-screen overflow-hidden">
+    <div class="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
 
         <!-- Modern Floating Topbar (Anchored to Margins) -->
         <header
@@ -491,14 +549,36 @@
                 <div class="h-5 w-px bg-slate-200 hidden md:block"></div>
 
                 <!-- Active Cycle Pill -->
-                <div
-                    class="hidden lg:flex items-center gap-2 px-3 py-1 bg-slate-100/80 border border-slate-200/80 rounded-xl text-xs">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                    <span class="font-bold text-slate-700">FY {{ date('Y') }} &bull; {{ date('F') }} Cycle
-                        (21st–26th)</span>
-                    <span class="text-slate-400">&bull;</span>
-                    <span class="text-emerald-700 font-semibold">Active Window</span>
-                </div>
+                @php
+                    $topbarPeriod = \App\Models\ReportingPeriod::where('status', 'open')
+                        ->orderByDesc('is_active')
+                        ->orderByDesc('year')
+                        ->orderByDesc('month')
+                        ->first()
+                        ?? \App\Models\ReportingPeriod::where('is_active', true)->first();
+                @endphp
+                @if ($topbarPeriod)
+                    <div
+                        class="hidden lg:flex items-center gap-2 px-3 py-1 bg-slate-100/80 border border-slate-200/80 rounded-xl text-xs">
+                        <span class="w-2 h-2 rounded-full {{ $topbarPeriod->status === 'open' ? 'bg-emerald-500 animate-ping' : 'bg-slate-400' }}"></span>
+                        <span class="font-bold text-slate-700">
+                            {{ $topbarPeriod->name }}
+                            @if ($topbarPeriod->window_start && $topbarPeriod->window_end)
+                                ({{ $topbarPeriod->window_start->format('M d') }}–{{ $topbarPeriod->window_end->format('M d') }})
+                            @endif
+                        </span>
+                        <span class="text-slate-400">&bull;</span>
+                        <span class="{{ $topbarPeriod->status === 'open' ? 'text-emerald-700 font-semibold' : 'text-slate-500 font-semibold' }}">
+                            {{ $topbarPeriod->status === 'open' ? 'Open Window' : ucfirst($topbarPeriod->status) }}
+                        </span>
+                    </div>
+                @else
+                    <div
+                        class="hidden lg:flex items-center gap-2 px-3 py-1 bg-slate-100/80 border border-slate-200/80 rounded-xl text-xs text-slate-500 font-semibold">
+                        <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                        <span>No Open Reporting Period</span>
+                    </div>
+                @endif
             </div>
 
             <!-- Topbar Actions (Right Anchor) -->
@@ -522,8 +602,31 @@
         </main>
     </div>
 
-    <!-- Live PST Clock Script -->
+    <!-- Live PST Clock & Sidebar Toggle Script -->
     <script>
+        function syncSidebarToggleUi() {
+            const isCollapsed = document.documentElement.classList.contains('sidebar-collapsed');
+            const btn = document.getElementById('sidebarToggleBtn');
+            const hideIcon = document.getElementById('sidebarIconHide');
+            const showIcon = document.getElementById('sidebarIconShow');
+            if (btn) {
+                btn.setAttribute('aria-expanded', String(!isCollapsed));
+                btn.setAttribute('data-tooltip', isCollapsed ? 'Show sidebar' : 'Hide sidebar');
+            }
+            if (hideIcon) hideIcon.classList.toggle('hidden', isCollapsed);
+            if (showIcon) showIcon.classList.toggle('hidden', !isCollapsed);
+        }
+
+        function toggleAppSidebar() {
+            const isCollapsed = document.documentElement.classList.toggle('sidebar-collapsed');
+            try {
+                localStorage.setItem('bpi_ims_sidebar_collapsed', isCollapsed ? '1' : '0');
+            } catch (e) {}
+            syncSidebarToggleUi();
+        }
+
+        document.addEventListener('DOMContentLoaded', syncSidebarToggleUi);
+
         function updatePST() {
             const options = {
                 timeZone: 'Asia/Manila',
@@ -716,6 +819,161 @@
             });
         </script>
     @endif
+
+    <!-- Modern App Confirm / Alert Modal -->
+    <div id="appConfirmModal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="appConfirmTitle"
+        class="hidden fixed inset-0 z-[110] items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <div id="appConfirmCard"
+            class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden transform transition-all duration-150 scale-95 opacity-0">
+            <div class="p-5 flex items-start gap-3.5">
+                <div id="appConfirmIconWrap"
+                    class="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                    </svg>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <h3 id="appConfirmTitle" class="font-extrabold text-slate-900 text-sm">Confirm Action</h3>
+                    <p id="appConfirmMessage" class="text-xs text-slate-600 mt-1 leading-relaxed"></p>
+                </div>
+                <button type="button" onclick="resolveAppDialog(false)" aria-label="Close"
+                    class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button type="button" id="appConfirmCancelBtn" onclick="resolveAppDialog(false)"
+                    class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-100 transition">
+                    Cancel
+                </button>
+                <button type="button" id="appConfirmOkBtn" onclick="resolveAppDialog(true)"
+                    class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition">
+                    Confirm
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const modal = document.getElementById('appConfirmModal');
+            const card = document.getElementById('appConfirmCard');
+            const titleEl = document.getElementById('appConfirmTitle');
+            const msgEl = document.getElementById('appConfirmMessage');
+            const iconWrap = document.getElementById('appConfirmIconWrap');
+            const okBtn = document.getElementById('appConfirmOkBtn');
+            const cancelBtn = document.getElementById('appConfirmCancelBtn');
+
+            const TONES = {
+                amber: {
+                    icon: 'w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0',
+                    btn: 'px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition',
+                },
+                emerald: {
+                    icon: 'w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0',
+                    btn: 'px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition',
+                },
+                indigo: {
+                    icon: 'w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0',
+                    btn: 'px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-sm transition',
+                },
+                rose: {
+                    icon: 'w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0',
+                    btn: 'px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-sm transition',
+                },
+            };
+
+            let pendingResolver = null;
+
+            function openDialog(opts) {
+                if (!modal || !card) return Promise.resolve(false);
+
+                const tone = TONES[opts.tone] || TONES.amber;
+                titleEl.textContent = opts.title || (opts.alertOnly ? 'Notice' : 'Confirm Action');
+                msgEl.textContent = opts.message || '';
+                iconWrap.className = tone.icon;
+                okBtn.className = tone.btn;
+                okBtn.textContent = opts.confirmLabel || (opts.alertOnly ? 'Got it' : 'Confirm');
+                cancelBtn.textContent = opts.cancelLabel || 'Cancel';
+                cancelBtn.classList.toggle('hidden', Boolean(opts.alertOnly));
+
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                requestAnimationFrame(() => {
+                    card.classList.remove('scale-95', 'opacity-0');
+                    card.classList.add('scale-100', 'opacity-100');
+                });
+                setTimeout(() => okBtn.focus(), 20);
+
+                return new Promise(resolve => {
+                    pendingResolver = resolve;
+                });
+            }
+
+            window.resolveAppDialog = function(confirmed) {
+                if (!modal || !card) return;
+                card.classList.add('scale-95', 'opacity-0');
+                card.classList.remove('scale-100', 'opacity-100');
+                const resolve = pendingResolver;
+                pendingResolver = null;
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                    if (resolve) resolve(Boolean(confirmed));
+                }, 140);
+            };
+
+            window.appConfirm = function(opts) {
+                return openDialog(typeof opts === 'string' ? { message: opts } : (opts || {}));
+            };
+
+            window.appAlert = function(message, title = 'Notice', tone = 'amber') {
+                return openDialog({ title, message, tone, alertOnly: true }).then(() => undefined);
+            };
+
+            document.addEventListener('submit', function(e) {
+                if (e.defaultPrevented) return;
+                const form = e.target;
+                if (!(form instanceof HTMLFormElement)) return;
+                const submitter = e.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
+                if (submitter && submitter.disabled) {
+                    e.preventDefault();
+                    return;
+                }
+                const msg = form.getAttribute('data-confirm');
+                if (!msg) return;
+                e.preventDefault();
+                openDialog({
+                    title: form.getAttribute('data-confirm-title') || 'Confirm Action',
+                    message: msg,
+                    confirmLabel: form.getAttribute('data-confirm-button') || 'Confirm',
+                    tone: form.getAttribute('data-confirm-tone') || 'amber',
+                }).then(confirmed => {
+                    if (confirmed) {
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+            });
+
+            if (modal) {
+                modal.addEventListener('click', function(e) {
+                    if (e.target === modal) window.resolveAppDialog(false);
+                });
+            }
+
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+                    window.resolveAppDialog(false);
+                }
+            });
+        })();
+    </script>
 </body>
 
 </html>

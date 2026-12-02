@@ -474,11 +474,14 @@ class HeadReviewTest extends TestCase
             'status' => 'submitted_to_head',
         ]);
 
-        // Comment on Program, Activity, and Sub-activity cells
+        // Comment on Program, Activity, Sub-activity, and individual Monthly cells
         foreach ([
             ['program', 'Verify program alignment'],
             ['activity', 'Clarify activity scope'],
             ['sub_activity', 'Rename sub-activity accurately'],
+            ['m1_target', 'Increase January commitment'],
+            ['m6_target', 'Check June peak delivery'],
+            ['m12_target', 'December target looks low'],
         ] as [$cellKey, $commentText]) {
             $this->actingAs($head)
                 ->postJson(route('head.reviews.comments.store', $plan), [
@@ -525,6 +528,11 @@ class HeadReviewTest extends TestCase
             ->assertSee('data-cell-key="program"', false)
             ->assertSee('data-cell-key="activity"', false)
             ->assertSee('data-cell-key="sub_activity"', false)
+            ->assertSee('data-cell-key="m1_target"', false)
+            ->assertSee('data-cell-key="m6_target"', false)
+            ->assertSee('data-cell-key="m12_target"', false)
+            ->assertSee('Jan')
+            ->assertSee('Dec')
             ->assertSee('Please align all targets with the approved FY 2026 workplan.');
 
         // Return whole BED without extra modal remarks (overall & cell comments satisfy requirement)
@@ -550,14 +558,19 @@ class HeadReviewTest extends TestCase
             ->assertSee('Please align all targets with the approved FY 2026 workplan.')
             ->assertSee('Verify program alignment')
             ->assertSee('Clarify activity scope')
-            ->assertSee('Rename sub-activity accurately');
+            ->assertSee('Rename sub-activity accurately')
+            ->assertSee('Increase January commitment')
+            ->assertSee('December target looks low');
 
         $this->actingAs($encoder)
             ->get(route('bed2-plans.index', ['year' => 2026]))
             ->assertOk()
             ->assertSee('Verify program alignment')
             ->assertSee('Clarify activity scope')
-            ->assertSee('Rename sub-activity accurately');
+            ->assertSee('Rename sub-activity accurately')
+            ->assertSee('Check June peak delivery')
+            ->assertSee('Jan')
+            ->assertSee('Dec');
 
         // OU Head can clear overall comment
         $this->actingAs($head)
@@ -658,5 +671,76 @@ class HeadReviewTest extends TestCase
             ])
             ->assertSessionHas('status');
         $this->assertEquals('head_approved', $plan->fresh()->status);
+    }
+
+    public function test_division_return_remarks_and_cross_indicator_comments_robustly_block_endorsement_until_cleared(): void
+    {
+        $unit = OperatingUnit::factory()->create();
+        $head = $this->createUserWithRole('ou-head', ['operating_unit_id' => $unit->id]);
+
+        $planA = Bed2Plan::factory()->submittedToHead()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'remarks' => 'Returned by Division Chief: revise baseline figures',
+        ]);
+        $planB = Bed2Plan::factory()->submittedToHead()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'remarks' => 'Returned by Division Chief: revise baseline figures',
+        ]);
+
+        // Even if bed2_draft_comments is empty, active Division Chief return remarks still block endorsement
+        $this->actingAs($head)
+            ->post(route('bed2-plans.batch-head-approve'), [
+                'year' => 2026,
+                'operating_unit_id' => $unit->id,
+            ])
+            ->assertSessionHas('error');
+        $this->assertEquals('submitted_to_head', $planA->fresh()->status);
+
+        $this->actingAs($head)
+            ->get(route('head.reviews.show', ['year' => 2026]))
+            ->assertOk()
+            ->assertSee('id="form-endorse-entire-bed"', false)
+            ->assertSee('revise baseline figures')
+            ->assertSee('disabled', false);
+
+        // Clearing overall comments also clears Division Chief return remarks on submitted plans
+        $this->actingAs($head)
+            ->deleteJson(route('head.reviews.overall-comment.destroy', ['year' => 2026]), [
+                'operating_unit_id' => $unit->id,
+            ])
+            ->assertOk();
+
+        $this->assertNull($planA->fresh()->remarks);
+        $this->assertNull($planB->fresh()->remarks);
+
+        // A cell comment on plan A also blocks single-plan endorsement of sibling plan B in the same BED-2
+        $this->actingAs($head)
+            ->postJson(route('head.reviews.comments.store', $planA), [
+                'cell_key' => 'm1_target',
+                'comment' => 'Check Jan milestone.',
+            ])
+            ->assertOk();
+
+        $this->actingAs($head)
+            ->post(route('bed2-plans.head-approve', $planB))
+            ->assertSessionHas('error');
+        $this->assertEquals('submitted_to_head', $planB->fresh()->status);
+
+        // Clear the cell comment -> endorsement succeeds
+        $this->actingAs($head)
+            ->deleteJson(route('head.reviews.comments.destroy', ['bed2Plan' => $planA->id, 'cellKey' => 'm1_target']))
+            ->assertOk();
+
+        $this->actingAs($head)
+            ->post(route('bed2-plans.batch-head-approve'), [
+                'year' => 2026,
+                'operating_unit_id' => $unit->id,
+            ])
+            ->assertSessionHas('status');
+
+        $this->assertEquals('head_approved', $planA->fresh()->status);
+        $this->assertEquals('head_approved', $planB->fresh()->status);
     }
 }
