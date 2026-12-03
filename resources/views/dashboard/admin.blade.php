@@ -459,5 +459,9 @@
 
         </div>
 
+        <!-- ROW 3: 14-OU x 12-MONTH COMPLIANCE GRID & BUREAU ROLLUP -->
+        @include('dashboard.partials._ou-compliance-grid')
+        @include('dashboard.partials._bureau-monthly-rollup')
+
     </div>
 @endsection

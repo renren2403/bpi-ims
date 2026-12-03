@@ -11,6 +11,11 @@
                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 uppercase tracking-wide">
                         FY {{ $bed2Plan->year }} Plan
                     </span>
+                    @if ($bed2Plan->fundSource)
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 uppercase tracking-wide border border-indigo-200">
+                            [{{ $bed2Plan->fundSource->code }}] {{ $bed2Plan->fundSource->name }}
+                        </span>
+                    @endif
                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ $bed2Plan->statusBadgeClass() }}">
                         {{ $bed2Plan->statusLabel() }}
                     </span>
@@ -24,7 +29,7 @@
             </div>
 
             <div class="flex items-center gap-2.5 self-start sm:self-auto">
-                <a href="{{ route('bed2-plans.index', ['year' => $bed2Plan->year]) }}"
+                <a href="{{ route('bed2-plans.index', array_filter(['year' => $bed2Plan->year, 'fund_source_id' => $bed2Plan->fund_source_id])) }}"
                     class="text-xs font-bold text-slate-600 hover:text-slate-900 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition">
                     &larr; Back to Matrix
                 </a>

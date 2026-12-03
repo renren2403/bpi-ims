@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class Bed2Plan extends Model
 {
@@ -15,13 +16,24 @@ class Bed2Plan extends Model
     protected $table = 'bed2_plans';
 
     public const MODE_CUMULATIVE = 'cumulative';
+
     public const MODE_MAINTAINED = 'maintained';
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $plan): void {
+            if ($plan->fund_source_id === null) {
+                $plan->fund_source_id = FundSource::defaultId();
+            }
+        });
+    }
 
     protected $fillable = [
         'operating_unit_id',
         'pap_id',
         'performance_indicator_id',
         'year',
+        'fund_source_id',
         'annual_target',
         'target_mode',
         'q1_target',
@@ -114,9 +126,9 @@ class Bed2Plan extends Model
     /**
      * Retrieve comments keyed by cell_key for quick lookup in views.
      *
-     * @return \Illuminate\Support\Collection<string, Bed2PlanComment>
+     * @return Collection<string, Bed2PlanComment>
      */
-    public function commentsByCell(): \Illuminate\Support\Collection
+    public function commentsByCell(): Collection
     {
         return $this->comments->keyBy('cell_key');
     }
@@ -301,8 +313,13 @@ class Bed2Plan extends Model
         return $this->matchesMaintainedPattern() || abs($this->balanceVariance()) < 0.01;
     }
 
+    public function fundSource(): BelongsTo
+    {
+        return $this->belongsTo(FundSource::class);
+    }
+
     /**
-     * Count distinct BED-2 submissions (Operating Unit + Fiscal Year) for a query.
+     * Count distinct BED-2 submissions (Operating Unit + Fiscal Year + Fund Source) for a query.
      *
      * @param  string|array<int, string>|null  $status
      */
@@ -316,7 +333,7 @@ class Bed2Plan extends Model
             $cloned->where('status', $status);
         }
 
-        return $cloned->select(['operating_unit_id', 'year'])
+        return $cloned->select(['operating_unit_id', 'year', 'fund_source_id'])
             ->distinct()
             ->get()
             ->count();

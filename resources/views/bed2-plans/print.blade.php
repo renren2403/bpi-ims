@@ -50,7 +50,7 @@
     <div
         class="no-print max-w-[1300px] mx-auto mb-6 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-md">
         <div class="flex items-center gap-3">
-            <a href="{{ route('bed2-plans.index', ['year' => $year, 'operating_unit_id' => $operatingUnit->id]) }}"
+            <a href="{{ route('bed2-plans.index', array_filter(['year' => $year, 'operating_unit_id' => $operatingUnit->id, 'fund_source_id' => $fundSource?->id])) }}"
                 class="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition flex items-center gap-1.5">
                 <span>&larr;</span> Back to Target Matrix
             </a>
@@ -62,7 +62,7 @@
             </div>
         </div>
         <div class="flex items-center gap-2.5">
-            <a href="{{ route('bed2-plans.export.csv', ['year' => $year, 'operating_unit_id' => $operatingUnit->id]) }}"
+            <a href="{{ route('bed2-plans.export.csv', array_filter(['year' => $year, 'operating_unit_id' => $operatingUnit->id, 'fund_source_id' => $fundSource?->id])) }}"
                 class="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl shadow-sm transition flex items-center gap-1.5">
                 <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -138,7 +138,9 @@
                 </div>
                 <div class="flex sm:justify-start justify-end">
                     <span class="w-32 font-bold text-slate-600 text-left">Funding Source:</span>
-                    <span class="font-extrabold text-slate-900">Regular General Appropriations Act (GAA)</span>
+                    <span class="font-extrabold text-slate-900">
+                        {{ $fundSource ? "[{$fundSource->code}] {$fundSource->name}" : ($plans->pluck('fundSource.name')->filter()->unique()->implode(', ') ?: 'Regular General Appropriations Act (GAA)') }}
+                    </span>
                 </div>
                 <div class="flex sm:justify-start justify-end">
                     <span class="w-32 font-bold text-slate-600 text-left">Plan Status:</span>

@@ -133,6 +133,12 @@
             </div>
         </div>
 
+        <!-- Bureau-Wide Monthly Physical Rollup & RCA Summary -->
+        @include('dashboard.partials._bureau-monthly-rollup')
+
+        <!-- 14-OU x 12-Month Compliance Grid -->
+        @include('dashboard.partials._ou-compliance-grid')
+
         <!-- Division Performance & BED-2 Progress -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div class="p-5 border-b border-slate-100 flex justify-between items-center">

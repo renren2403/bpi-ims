@@ -9,6 +9,7 @@ use App\Models\AuditLog;
 use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
 use App\Models\Bed2PlanComment;
+use App\Models\FundSource;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
@@ -33,6 +34,7 @@ class Bed2PlanController extends Controller
         $currentUser = Auth::user();
         $query = Bed2Plan::with([
             'operatingUnit',
+            'fundSource',
             'pap',
             'performanceIndicator',
             'submittedBy',
@@ -49,6 +51,10 @@ class Bed2PlanController extends Controller
         // Year filter (default to current year)
         $year = (int) $request->input('year', date('Y'));
         $query->where('year', $year);
+        $selectedFundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+        if ($selectedFundSourceId) {
+            $query->where('fund_source_id', $selectedFundSourceId);
+        }
         // Status filter
         if ($status = $request->input('status')) {
             $query->where('status', $status);
@@ -63,6 +69,7 @@ class Bed2PlanController extends Controller
             });
         }
         $plans = $query->orderBy('operating_unit_id')
+            ->orderBy('fund_source_id')
             ->orderBy('pap_id')
             ->paginate(15)
             ->withQueryString();
@@ -71,6 +78,9 @@ class Bed2PlanController extends Controller
             $metricsQuery->where('operating_unit_id', $currentUser->operating_unit_id);
         } elseif ($ouId = $request->input('operating_unit_id')) {
             $metricsQuery->where('operating_unit_id', $ouId);
+        }
+        if ($selectedFundSourceId) {
+            $metricsQuery->where('fund_source_id', $selectedFundSourceId);
         }
         $metrics = [
             'total' => Bed2Plan::countWholeSubmissions($metricsQuery),
@@ -81,6 +91,10 @@ class Bed2PlanController extends Controller
             'returned' => Bed2Plan::countWholeSubmissions($metricsQuery, 'returned'),
         ];
         $operatingUnits = OperatingUnit::coveredForReporting()->where('is_active', true)->orderBy('name')->get();
+        $fundSources = FundSource::orderByDesc('is_active')
+            ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+            ->orderBy('code')
+            ->get();
         $paps = PAP::where('is_active', true)->orderBy('code')->get();
         $availableYears = Bed2Plan::select('year')
             ->distinct()
@@ -101,12 +115,14 @@ class Bed2PlanController extends Controller
         $scopedOuId = ($currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']))
             ? ($request->filled('operating_unit_id') ? (int) $request->input('operating_unit_id') : null)
             : $currentUser->operating_unit_id;
-        $hasPendingHeadComments = $this->hasPendingReviewComments($pendingHeadForComments, $scopedOuId, $year);
+        $hasPendingHeadComments = $this->hasPendingReviewComments($pendingHeadForComments, $scopedOuId, $year, $selectedFundSourceId);
 
         $overallComment = $scopedOuId
             ? Bed2DraftComment::with('user')
                 ->where('operating_unit_id', $scopedOuId)
                 ->where('year', $year)
+                ->when($selectedFundSourceId, fn ($q) => $q->where('fund_source_id', $selectedFundSourceId))
+                ->orderByDesc('updated_at')
                 ->first()
             : null;
 
@@ -129,6 +145,8 @@ class Bed2PlanController extends Controller
             'plans',
             'metrics',
             'operatingUnits',
+            'fundSources',
+            'selectedFundSourceId',
             'paps',
             'year',
             'availableYears',
@@ -157,6 +175,17 @@ class Bed2PlanController extends Controller
             $q->where('is_active', true)->orderBy('code');
         }])->where('is_active', true)->orderBy('code')->get();
         $year = (int) $request->input('year', date('Y'));
+        FundSource::defaultId();
+        $fundSources = FundSource::where('is_active', true)
+            ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+            ->orderBy('code')
+            ->get();
+        $requestedFundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+        $selectedFundSource = ($requestedFundSourceId && $fundSources->contains('id', $requestedFundSourceId))
+            ? $fundSources->firstWhere('id', $requestedFundSourceId)
+            : ($fundSources->first() ?? FundSource::find(FundSource::defaultId()));
+        $selectedFundSourceId = (int) ($selectedFundSource?->id ?? FundSource::defaultId());
+
         $categories = PAP::distinct()
             ->whereNotNull('category')
             ->pluck('category')
@@ -165,17 +194,27 @@ class Bed2PlanController extends Controller
             ->filter()
             ->values()
             ->all();
-        $existingPlans = Bed2Plan::with(['performanceIndicator', 'pap', 'comments.user'])
+        $existingPlans = Bed2Plan::with(['performanceIndicator', 'pap', 'comments.user', 'fundSource'])
             ->where('operating_unit_id', $defaultOuId)
             ->where('year', $year)
+            ->where('fund_source_id', $selectedFundSourceId)
             ->orderBy('pap_id')
             ->orderBy('id')
             ->get();
         $existingIndicatorIds = $existingPlans->pluck('performance_indicator_id')->all();
+        $ouFundSourceCounts = $defaultOuId
+            ? Bed2Plan::where('operating_unit_id', $defaultOuId)
+                ->where('year', $year)
+                ->selectRaw('fund_source_id, COUNT(*) as row_count')
+                ->groupBy('fund_source_id')
+                ->pluck('row_count', 'fund_source_id')
+                ->all()
+            : [];
         $overallComment = $defaultOuId
             ? Bed2DraftComment::with('user')
                 ->where('operating_unit_id', $defaultOuId)
                 ->where('year', $year)
+                ->where('fund_source_id', $selectedFundSourceId)
                 ->first()
             : null;
 
@@ -225,7 +264,21 @@ class Bed2PlanController extends Controller
             ];
         })->values();
 
-        return view('bed2-plans.create', compact('operatingUnits', 'paps', 'defaultOuId', 'year', 'categories', 'existingPlans', 'existingIndicatorIds', 'catalog', 'overallComment'));
+        return view('bed2-plans.create', compact(
+            'operatingUnits',
+            'fundSources',
+            'selectedFundSource',
+            'selectedFundSourceId',
+            'ouFundSourceCounts',
+            'paps',
+            'defaultOuId',
+            'year',
+            'categories',
+            'existingPlans',
+            'existingIndicatorIds',
+            'catalog',
+            'overallComment'
+        ));
     }
 
     public function store(Request $request): RedirectResponse
@@ -242,6 +295,7 @@ class Bed2PlanController extends Controller
                     'exists:operating_units,id',
                 ],
                 'year' => ['required', 'integer', 'min:2020', 'max:2050'],
+                'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
                 'plans' => ['required', 'array', 'min:1'],
                 'plans.*.pap_id' => ['nullable'],
                 'plans.*.program_name' => ['nullable', 'string', 'max:500'],
@@ -270,6 +324,7 @@ class Bed2PlanController extends Controller
                 'plans.*.remarks' => ['nullable', 'string', 'max:1000'],
             ]);
             $targetYear = (int) $validated['year'];
+            $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
             $createdCount = 0;
             foreach ($validated['plans'] as $planData) {
                 // Resolve or create PAP if pap_id is null or empty
@@ -355,6 +410,7 @@ class Bed2PlanController extends Controller
                         'operating_unit_id' => $ouId,
                         'performance_indicator_id' => $indId,
                         'year' => $targetYear,
+                        'fund_source_id' => $fundSourceId,
                     ],
                     [
                         'pap_id' => $papId,
@@ -392,6 +448,7 @@ class Bed2PlanController extends Controller
                         'count' => $createdCount,
                         'year' => $targetYear,
                         'operating_unit_id' => $ouId,
+                        'fund_source_id' => $fundSourceId,
                     ],
                     request: $request
                 );
@@ -399,9 +456,13 @@ class Bed2PlanController extends Controller
                 report($e);
             }
 
-            return redirect()->route('bed2-plans.index', ['year' => $targetYear, 'operating_unit_id' => $ouId])
-                ->with('status', "Successfully encoded {$createdCount} target plan(s) in Draft status!");
+            return redirect()->route('bed2-plans.index', [
+                'year' => $targetYear,
+                'operating_unit_id' => $ouId,
+                'fund_source_id' => $fundSourceId,
+            ])->with('status', "Successfully encoded {$createdCount} target plan(s) in Draft status!");
         }
+        $singleFundSourceId = FundSource::resolveId($request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null);
         // 2. Single Plan Creation (Legacy / Fallback)
         $validated = $request->validate([
             'operating_unit_id' => [
@@ -412,12 +473,14 @@ class Bed2PlanController extends Controller
             'performance_indicator_id' => [
                 'required',
                 'exists:performance_indicators,id',
-                Rule::unique('bed2_plans')->where(function ($query) use ($ouId, $request) {
+                Rule::unique('bed2_plans')->where(function ($query) use ($ouId, $request, $singleFundSourceId) {
                     return $query->where('operating_unit_id', $ouId)
-                        ->where('year', $request->input('year'));
+                        ->where('year', $request->input('year'))
+                        ->where('fund_source_id', $singleFundSourceId);
                 }),
             ],
             'year' => ['required', 'integer', 'min:2020', 'max:2050'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
             'annual_target' => ['required', 'numeric', 'min:0'],
             'target_mode' => ['nullable', 'in:cumulative,maintained'],
             'm1_target' => ['nullable', 'numeric', 'min:0'],
@@ -434,7 +497,7 @@ class Bed2PlanController extends Controller
             'm12_target' => ['nullable', 'numeric', 'min:0'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ], [
-            'performance_indicator_id.unique' => 'A BED-2 plan for this Performance Indicator and Operating Unit already exists for the selected year.',
+            'performance_indicator_id.unique' => 'A BED-2 plan for this Performance Indicator, Operating Unit, and Funding Source already exists for the selected year.',
         ]);
         $mTargets = [];
         for ($i = 1; $i <= 12; $i++) {
@@ -444,6 +507,7 @@ class Bed2PlanController extends Controller
         $qTargets = Bed2Plan::computeQuarterTargets($mTargets, $targetMode);
         $plan = Bed2Plan::create(array_merge($validated, $mTargets, $qTargets, [
             'operating_unit_id' => $ouId,
+            'fund_source_id' => $singleFundSourceId,
             'target_mode' => $targetMode,
             'status' => 'draft',
             'submitted_by' => $currentUser->id,
@@ -766,6 +830,7 @@ class Bed2PlanController extends Controller
                 [
                     'operating_unit_id' => $bed2Plan->operating_unit_id,
                     'year' => $bed2Plan->year,
+                    'fund_source_id' => FundSource::resolveId($bed2Plan->fund_source_id),
                 ],
                 [
                     'user_id' => $currentUser->id,
@@ -855,10 +920,12 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'year' => ['required', 'integer', 'min:2020', 'max:2099'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
             'source_year' => ['nullable', 'integer', 'min:2020', 'max:2099'],
             'copy_targets' => ['nullable', 'boolean'],
         ]);
         $targetYear = (int) $validated['year'];
+        $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
         $sourceYear = (int) ($validated['source_year'] ?? ($targetYear - 1));
         $copyTargets = $request->boolean('copy_targets', false);
         $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
@@ -869,14 +936,16 @@ class Bed2PlanController extends Controller
             return back()->with('error', 'Please specify an operating unit to initialize.');
         }
         $operatingUnit = OperatingUnit::findOrFail($ouId);
-        // 3. Find existing indicators already encoded for the target year (to avoid duplicates)
+        // 3. Find existing indicators already encoded for the target year + fund source (to avoid duplicates)
         $existingIndicatorIds = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $targetYear)
+            ->where('fund_source_id', $fundSourceId)
             ->pluck('performance_indicator_id')
             ->all();
-        // 4. Source indicators: Try previous fiscal year first; fallback to all active indicators in catalog
+        // 4. Source indicators: Try previous fiscal year + same fund source first; fallback to all active indicators in catalog
         $sourcePlans = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $sourceYear)
+            ->where('fund_source_id', $fundSourceId)
             ->get();
         $indicatorsToCreate = collect();
         if ($sourcePlans->isNotEmpty()) {
@@ -939,10 +1008,11 @@ class Bed2PlanController extends Controller
         }
         // 5. Create fresh draft plans
         $now = now();
-        $records = $indicatorsToCreate->map(function ($item) use ($ouId, $targetYear, $now) {
+        $records = $indicatorsToCreate->map(function ($item) use ($ouId, $targetYear, $fundSourceId, $now) {
             return array_merge($item, [
                 'operating_unit_id' => $ouId,
                 'year' => $targetYear,
+                'fund_source_id' => $fundSourceId,
                 'status' => 'draft',
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -976,14 +1046,19 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'year' => ['required', 'integer'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
         ]);
         $year = (int) $validated['year'];
+        $fundSourceId = ! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null;
         $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
         $ouId = ($isPrivileged && ! empty($validated['operating_unit_id'])) ? (int) $validated['operating_unit_id'] : $currentUser->operating_unit_id;
-        $plans = Bed2Plan::where('operating_unit_id', $ouId)
+        $plansQuery = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
-            ->whereIn('status', ['draft', 'returned'])
-            ->get();
+            ->whereIn('status', ['draft', 'returned']);
+        if ($fundSourceId) {
+            $plansQuery->where('fund_source_id', $fundSourceId);
+        }
+        $plans = $plansQuery->get();
         if ($plans->isEmpty()) {
             return back()->with('error', 'No draft or returned plans found for submission.');
         }
@@ -1038,10 +1113,12 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'year' => ['nullable', 'integer'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
             'plan_ids' => ['nullable', 'array'],
             'plan_ids.*' => ['integer', 'exists:bed2_plans,id'],
         ]);
         $year = ! empty($validated['year']) ? (int) $validated['year'] : null;
+        $fundSourceId = ! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null;
         $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin']);
         $ouId = ($isPrivileged && ! empty($validated['operating_unit_id']))
             ? (int) $validated['operating_unit_id']
@@ -1052,6 +1129,9 @@ class Bed2PlanController extends Controller
         }
         if ($year) {
             $query->where('year', $year);
+        }
+        if ($fundSourceId) {
+            $query->where('fund_source_id', $fundSourceId);
         }
         if (! empty($validated['plan_ids'])) {
             $query->whereIn('id', $validated['plan_ids']);
@@ -1064,7 +1144,7 @@ class Bed2PlanController extends Controller
         if ($unbalancedPlans->isNotEmpty()) {
             return back()->with('error', "Cannot endorse plans to PMO: {$unbalancedPlans->count()} plan(s) are unbalanced.");
         }
-        if ($this->hasPendingReviewComments($plans, $ouId, $year)) {
+        if ($this->hasPendingReviewComments($plans, $ouId, $year, $fundSourceId)) {
             return back()->with('error', 'Cannot endorse BED-2 to PMO: Review comments are present. Clear all comments or return the BED-2 to division encoders for revision.');
         }
 
@@ -1114,13 +1194,18 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'year' => ['required', 'integer'],
             'operating_unit_id' => ['required', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
         ]);
         $year = (int) $validated['year'];
         $ouId = (int) $validated['operating_unit_id'];
-        $plans = Bed2Plan::where('operating_unit_id', $ouId)
+        $fundSourceId = ! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null;
+        $plansQuery = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
-            ->whereIn('status', ['head_approved', 'submitted_to_head', 'draft'])
-            ->get();
+            ->whereIn('status', ['head_approved', 'submitted_to_head', 'draft']);
+        if ($fundSourceId) {
+            $plansQuery->where('fund_source_id', $fundSourceId);
+        }
+        $plans = $plansQuery->get();
         if ($plans->isEmpty()) {
             return back()->with('error', 'No active plans found to approve for this operating unit.');
         }
@@ -1128,7 +1213,7 @@ class Bed2PlanController extends Controller
         if ($unbalancedPlans->isNotEmpty()) {
             return back()->with('error', "Cannot approve baselines: {$unbalancedPlans->count()} plan(s) are unbalanced.");
         }
-        if ($this->hasPendingReviewComments($plans, $ouId, $year)) {
+        if ($this->hasPendingReviewComments($plans, $ouId, $year, $fundSourceId)) {
             return back()->with('error', 'Cannot approve BED-2: Review comments are present. Clear all comments or return the BED-2 for revision.');
         }
         foreach ($plans as $plan) {
@@ -1175,11 +1260,13 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'year' => ['nullable', 'integer'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
             'remarks' => ['nullable', 'string', 'max:1000'],
             'plan_ids' => ['nullable', 'array'],
             'plan_ids.*' => ['integer', 'exists:bed2_plans,id'],
         ]);
         $year = ! empty($validated['year']) ? (int) $validated['year'] : null;
+        $fundSourceId = ! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null;
         $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
         $ouId = ($isPrivileged && ! empty($validated['operating_unit_id']))
             ? (int) $validated['operating_unit_id']
@@ -1195,6 +1282,9 @@ class Bed2PlanController extends Controller
         if ($year) {
             $query->where('year', $year);
         }
+        if ($fundSourceId) {
+            $query->where('fund_source_id', $fundSourceId);
+        }
         if (! empty($validated['plan_ids'])) {
             $query->whereIn('id', $validated['plan_ids']);
         }
@@ -1206,9 +1296,11 @@ class Bed2PlanController extends Controller
         $hasCellComments = $plans->contains(fn (Bed2Plan $plan): bool => $plan->comments->isNotEmpty());
         $effectiveOuId = $ouId ?: $plans->first()?->operating_unit_id;
         $effectiveYear = $year ?: $plans->first()?->year;
+        $effectiveFundSourceId = $fundSourceId ?: FundSource::resolveId($plans->first()?->fund_source_id);
         $hasOverallComment = ($effectiveOuId && $effectiveYear)
             ? Bed2DraftComment::where('operating_unit_id', $effectiveOuId)
                 ->where('year', $effectiveYear)
+                ->where('fund_source_id', $effectiveFundSourceId)
                 ->exists()
             : false;
 
@@ -1221,6 +1313,7 @@ class Bed2PlanController extends Controller
                 [
                     'operating_unit_id' => $effectiveOuId,
                     'year' => $effectiveYear,
+                    'fund_source_id' => $effectiveFundSourceId,
                 ],
                 [
                     'user_id' => $currentUser->id,
@@ -1272,6 +1365,8 @@ class Bed2PlanController extends Controller
         /** @var User $currentUser */
         $currentUser = Auth::user();
         $year = (int) $request->input('year', date('Y'));
+        $fundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+        $fundSource = $fundSourceId ? FundSource::find($fundSourceId) : null;
         $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
         if ($isPrivileged && $request->filled('operating_unit_id')) {
             $operatingUnit = OperatingUnit::findOrFail($request->input('operating_unit_id'));
@@ -1281,9 +1376,10 @@ class Bed2PlanController extends Controller
             $operatingUnit = OperatingUnit::coveredForReporting()->where('is_active', true)->firstOrFail();
         }
         $operatingUnit->load(['divisionChief', 'reportingOfficer']);
-        $plans = Bed2Plan::with(['pap', 'performanceIndicator', 'submittedBy', 'headApprovedBy', 'pmoApprovedBy'])
+        $plans = Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource', 'submittedBy', 'headApprovedBy', 'pmoApprovedBy'])
             ->where('operating_unit_id', $operatingUnit->id)
             ->where('year', $year)
+            ->when($fundSourceId, fn ($q) => $q->where('fund_source_id', $fundSourceId))
             ->get();
         // Group plans by PAP
         $plansByPap = $plans->groupBy('pap_id');
@@ -1298,6 +1394,7 @@ class Bed2PlanController extends Controller
         return view('bed2-plans.print', [
             'operatingUnit' => $operatingUnit,
             'year' => $year,
+            'fundSource' => $fundSource,
             'plans' => $plans,
             'plansByPap' => $plansByPap,
             'overallAnnual' => $overallAnnual,
@@ -1314,6 +1411,8 @@ class Bed2PlanController extends Controller
         /** @var User $currentUser */
         $currentUser = Auth::user();
         $year = (int) $request->input('year', date('Y'));
+        $fundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+        $fundSource = $fundSourceId ? FundSource::find($fundSourceId) : null;
         $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
         if ($isPrivileged && $request->filled('operating_unit_id')) {
             $operatingUnit = OperatingUnit::findOrFail($request->input('operating_unit_id'));
@@ -1322,12 +1421,14 @@ class Bed2PlanController extends Controller
         } else {
             $operatingUnit = OperatingUnit::coveredForReporting()->where('is_active', true)->firstOrFail();
         }
-        $plans = Bed2Plan::with(['pap', 'performanceIndicator'])
+        $plans = Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource'])
             ->where('operating_unit_id', $operatingUnit->id)
             ->where('year', $year)
+            ->when($fundSourceId, fn ($q) => $q->where('fund_source_id', $fundSourceId))
             ->orderBy('pap_id')
             ->get();
-        $filename = "BED-2_Physical_Plan_{$operatingUnit->code}_{$year}.csv";
+        $fundSuffix = $fundSource ? "_{$fundSource->code}" : '';
+        $filename = "BED-2_Physical_Plan_{$operatingUnit->code}{$fundSuffix}_{$year}.csv";
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
@@ -1335,7 +1436,7 @@ class Bed2PlanController extends Controller
             'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
             'Expires' => '0',
         ];
-        $callback = function () use ($plans, $operatingUnit, $year) {
+        $callback = function () use ($plans, $operatingUnit, $year, $fundSource) {
             $file = fopen('php://output', 'w');
             // UTF-8 BOM for Excel compatibility
             fwrite($file, "\xEF\xBB\xBF");
@@ -1344,6 +1445,9 @@ class Bed2PlanController extends Controller
             fputcsv($file, ['Department:', 'Department of Agriculture (DA)']);
             fputcsv($file, ['Agency:', 'Bureau of Plant Industry (BPI)']);
             fputcsv($file, ['Operating Unit:', "{$operatingUnit->name} ({$operatingUnit->code})"]);
+            if ($fundSource) {
+                fputcsv($file, ['Funding Source:', "[{$fundSource->code}] {$fundSource->name}"]);
+            }
             fputcsv($file, ['Fiscal Year:', $year]);
             fputcsv($file, []);
             // Column Headers
@@ -1928,7 +2032,7 @@ class Bed2PlanController extends Controller
      *
      * @param  Collection<int, Bed2Plan>  $plans
      */
-    private function hasPendingReviewComments(Collection $plans, ?int $ouId = null, ?int $year = null): bool
+    private function hasPendingReviewComments(Collection $plans, ?int $ouId = null, ?int $year = null, ?int $fundSourceId = null): bool
     {
         $planIds = $plans->pluck('id')->filter()->values();
         if ($planIds->isNotEmpty()) {
@@ -1943,24 +2047,28 @@ class Bed2PlanController extends Controller
         $pairs = $plans->map(fn (Bed2Plan $plan): array => [
             'operating_unit_id' => (int) $plan->operating_unit_id,
             'year' => (int) $plan->year,
+            'fund_source_id' => $fundSourceId ?? ($plan->fund_source_id ? (int) $plan->fund_source_id : null),
         ]);
 
-        if ($ouId && $year) {
+        if ($ouId && $year && $pairs->isEmpty()) {
             $pairs->push([
                 'operating_unit_id' => $ouId,
                 'year' => $year,
+                'fund_source_id' => $fundSourceId,
             ]);
         }
 
-        foreach ($pairs->unique(fn (array $pair): string => "{$pair['operating_unit_id']}:{$pair['year']}") as $pair) {
+        foreach ($pairs->unique(fn (array $pair): string => "{$pair['operating_unit_id']}:{$pair['year']}:".($pair['fund_source_id'] ?? 'all')) as $pair) {
             $pairOuId = $pair['operating_unit_id'];
             $pairYear = $pair['year'];
+            $pairFundId = $pair['fund_source_id'];
             if (! $pairOuId || ! $pairYear) {
                 continue;
             }
 
             $unitPlanIds = Bed2Plan::where('operating_unit_id', $pairOuId)
                 ->where('year', $pairYear)
+                ->when($pairFundId, fn ($q) => $q->where('fund_source_id', $pairFundId))
                 ->pluck('id');
 
             if ($unitPlanIds->isNotEmpty()) {
@@ -1974,6 +2082,7 @@ class Bed2PlanController extends Controller
 
             $hasOverallComments = Bed2DraftComment::where('operating_unit_id', $pairOuId)
                 ->where('year', $pairYear)
+                ->when($pairFundId, fn ($q) => $q->where('fund_source_id', $pairFundId))
                 ->pluck('comment')
                 ->contains(fn (?string $comment): bool => trim((string) $comment) !== '');
             if ($hasOverallComments) {
@@ -1982,6 +2091,7 @@ class Bed2PlanController extends Controller
 
             $hasDivisionReturnRemarks = Bed2Plan::where('operating_unit_id', $pairOuId)
                 ->where('year', $pairYear)
+                ->when($pairFundId, fn ($q) => $q->where('fund_source_id', $pairFundId))
                 ->whereIn('status', ['submitted_to_head', 'head_approved'])
                 ->where(function ($q): void {
                     $q->where('remarks', 'like', 'Returned by Division Chief:%')
@@ -2063,6 +2173,7 @@ class Bed2PlanController extends Controller
         $validated = $request->validate([
             'comment' => ['required', 'string', 'max:2000'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
         ]);
 
         $ouId = $this->authorizeReviewCommenting(
@@ -2073,6 +2184,8 @@ class Bed2PlanController extends Controller
             return response()->json(['success' => false, 'message' => 'Operating unit is required.'], 422);
         }
 
+        $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
+
         /** @var User $currentUser */
         $currentUser = Auth::user();
 
@@ -2080,6 +2193,7 @@ class Bed2PlanController extends Controller
             [
                 'operating_unit_id' => $ouId,
                 'year' => $year,
+                'fund_source_id' => $fundSourceId,
             ],
             [
                 'user_id' => $currentUser->id,
@@ -2094,6 +2208,7 @@ class Bed2PlanController extends Controller
                 'id' => $overallComment->id,
                 'operating_unit_id' => $overallComment->operating_unit_id,
                 'year' => $overallComment->year,
+                'fund_source_id' => $overallComment->fund_source_id,
                 'comment' => $overallComment->comment,
                 'author' => $overallComment->user?->name ?? 'Reviewer',
                 'updated_at' => $overallComment->updated_at?->format('M d, Y g:i A'),
@@ -2102,7 +2217,7 @@ class Bed2PlanController extends Controller
     }
 
     /**
-     * Clear/delete the overall draft comment and active return remarks for an OU + Year.
+     * Clear/delete the overall draft comment and active return remarks for an OU + Year + Fund Source.
      */
     public function deleteOverallComment(Request $request, int $year): JsonResponse
     {
@@ -2112,12 +2227,16 @@ class Bed2PlanController extends Controller
             return response()->json(['success' => false, 'message' => 'Operating unit is required.'], 422);
         }
 
+        $fundSourceId = FundSource::resolveId($request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null);
+
         Bed2DraftComment::where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->delete();
 
         Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->where(function ($q): void {
                 $q->where('remarks', 'like', 'Returned by Division Chief:%')
                     ->orWhere('remarks', 'like', 'Returned by PMO:%');

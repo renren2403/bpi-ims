@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Bed2Plan;
+use App\Models\FundSource;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
@@ -30,6 +31,7 @@ class Bed2PlanFactory extends Factory
             'pap_id' => PAP::factory(),
             'performance_indicator_id' => PerformanceIndicator::factory(),
             'year' => (int) date('Y'),
+            'fund_source_id' => fn () => FundSource::defaultId(),
             'annual_target' => $annual,
             'q1_target' => $quarterly,
             'q2_target' => $quarterly,

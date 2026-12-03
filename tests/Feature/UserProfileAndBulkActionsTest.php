@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\PasswordChangedMail;
 use App\Models\AuditLog;
 use App\Models\OperatingUnit;
 use App\Models\User;
@@ -231,5 +232,38 @@ class UserProfileAndBulkActionsTest extends TestCase
         $response->assertOk();
         $response->assertSee('Audit & Security Activity Logs', false);
         $response->assertSee('system.test_event');
+    }
+
+    public function test_user_updating_profile_password_sends_security_alert_email_and_records_audit_log(): void
+    {
+        Mail::fake();
+
+        $user = $this->createUserWithRole('encoder', [
+            'name' => 'Pedro Penduko',
+            'email' => 'pedro.penduko@bpi.gov.ph',
+            'password' => Hash::make('OldSecret@123!'),
+        ]);
+
+        $response = $this->actingAs($user)->put(route('profile.password'), [
+            'current_password' => 'OldSecret@123!',
+            'password' => 'NewSecret@456!',
+            'password_confirmation' => 'NewSecret@456!',
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('status', 'Password updated successfully');
+
+        $user->refresh();
+        $this->assertTrue(Hash::check('NewSecret@456!', $user->password));
+
+        Mail::assertQueued(PasswordChangedMail::class, function (PasswordChangedMail $mail) use ($user): bool {
+            return $mail->hasTo($user->email) && $mail->user->is($user);
+        });
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'profile.password_updated',
+            'auditable_id' => $user->id,
+        ]);
     }
 }

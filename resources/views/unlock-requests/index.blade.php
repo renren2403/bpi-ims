@@ -104,9 +104,16 @@
                                 </td>
                                 <td class="p-4">
                                     <div class="font-extrabold text-slate-900">{{ $reqMonthLabel }}</div>
-                                    <span class="text-[10.5px] text-slate-400">
-                                        Report Status: {{ ucfirst(str_replace('_', ' ', $report?->status ?? 'draft')) }}
-                                    </span>
+                                    <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                        @if ($report?->fundSource)
+                                            <span class="px-1.5 py-0.2 rounded text-[9.5px] font-black bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                                {{ $report->fundSource->code }}
+                                            </span>
+                                        @endif
+                                        <span class="text-[10.5px] text-slate-400">
+                                            Report Status: {{ ucfirst(str_replace('_', ' ', $report?->status ?? 'draft')) }}
+                                        </span>
+                                    </div>
                                 </td>
                                 <td class="p-4">
                                     <div class="font-bold text-slate-800">{{ $req->requestedBy?->name ?? 'User' }}</div>
@@ -145,7 +152,7 @@
                                 <td class="p-4 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center justify-end gap-1.5">
                                         @if ($report)
-                                            <a href="{{ route('monthly-reports.index', ['year' => $report->year, 'month' => $report->month, 'operating_unit_id' => $req->operating_unit_id]) }}"
+                                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $report->year, 'month' => $report->month, 'operating_unit_id' => $req->operating_unit_id, 'fund_source_id' => $report->fund_source_id])) }}"
                                                 class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
                                                 Open Sheet
                                             </a>
@@ -213,6 +220,17 @@
                             </select>
                         </div>
                     @endif
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Funding Source</label>
+                        <select name="fund_source_id" required
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/60 font-semibold text-xs">
+                            @foreach ($fundSources as $fs)
+                                <option value="{{ $fs->id }}" {{ (int) $defaultFundSourceId === (int) $fs->id ? 'selected' : '' }}>
+                                    [{{ $fs->code }}] {{ $fs->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
                     <div class="grid grid-cols-2 gap-2.5">
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Fiscal Year</label>

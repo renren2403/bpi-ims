@@ -14,6 +14,13 @@
         };
         $canHeadAct = $isHead && $monthlyReport && $monthlyReport->status === 'submitted';
         $canPmoAct = $isPmoReviewer && $monthlyReport && in_array($monthlyReport->status, ['head_approved', 'submitted'], true);
+        $canReturnAction = ($canReturnReport ?? false) && $monthlyReport && in_array($monthlyReport->status, ['submitted', 'head_approved'], true);
+        $canHeadReturnAct = $canReturnAction && ! $isPmoOrExec && $monthlyReport->status === 'submitted';
+        $canPmoReturnAct = $canReturnAction && $isPmoOrExec;
+        $allowSaveDraftBtn = $canSaveDraft ?? $canEncode;
+        $allowSubmitBtn = $canSubmitToChief ?? $canEncode;
+        $allowUploadMovBtn = $canUploadMov ?? $canEncode;
+        $allowDeleteMovBtn = $canDeleteMov ?? $canEncode;
     @endphp
 
     <div class="space-y-3.5">
@@ -28,6 +35,11 @@
                     @if ($selectedOu)
                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 uppercase tracking-wide border border-slate-200">
                             🏛️ {{ $selectedOu->name }} ({{ $selectedOu->code }})
+                        </span>
+                    @endif
+                    @if ($selectedFundSource)
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800 uppercase tracking-wide border border-indigo-200">
+                            [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}
                         </span>
                     @endif
                     @if ($approvedPlans->isNotEmpty())
@@ -58,7 +70,7 @@
             <div class="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
                 @if ($approvedPlans->isNotEmpty() && $selectedOuId)
                     <div class="inline-flex rounded-xl shadow-2xs border border-slate-200 bg-white overflow-hidden text-xs">
-                        <a href="{{ route('monthly-reports.export.print', ['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOuId]) }}"
+                        <a href="{{ route('monthly-reports.export.print', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
                             target="_blank"
                             class="px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-bold transition inline-flex items-center gap-1.5 border-r border-slate-200/80 whitespace-nowrap"
                             title="Print Official Monthly Accomplishment Report">
@@ -68,7 +80,7 @@
                             </svg>
                             <span>Print</span>
                         </a>
-                        <a href="{{ route('monthly-reports.export.csv', ['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOuId]) }}"
+                        <a href="{{ route('monthly-reports.export.csv', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
                             class="px-3 py-1.5 hover:bg-slate-50 text-emerald-700 font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap"
                             title="Download CSV / Excel">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -80,7 +92,7 @@
                     </div>
                 @endif
 
-                @if ($canEncode)
+                @if ($allowSaveDraftBtn)
                     <button type="button" id="btn-monthly-save-draft" onclick="submitMonthlyReport('draft')"
                         class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-extrabold text-xs shadow-2xs transition inline-flex items-center gap-1.5 whitespace-nowrap">
                         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -88,7 +100,9 @@
                         </svg>
                         <span>Save Draft</span>
                     </button>
+                @endif
 
+                @if ($allowSubmitBtn)
                     <button type="button" id="btn-monthly-submit" onclick="submitMonthlyReport('submit')"
                         class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs shadow-emerald-600/20 transition inline-flex items-center gap-1.5 whitespace-nowrap">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -98,12 +112,14 @@
                     </button>
                 @endif
 
-                @if ($canHeadAct)
+                @if ($canHeadReturnAct)
                     <button type="button" onclick="openMonthlyReturnModal()"
                         class="px-3.5 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold text-xs shadow-2xs transition inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span>Return to Encoder</span>
                     </button>
+                @endif
 
+                @if ($canHeadAct)
                     <form method="POST" action="{{ route('monthly-reports.head-approve') }}" class="inline"
                         data-confirm="Endorse the {{ $monthName }} {{ $year }} Monthly Accomplishment Report to PMO?"
                         data-confirm-title="Endorse Monthly Report"
@@ -118,12 +134,14 @@
                     </form>
                 @endif
 
-                @if ($canPmoAct)
+                @if ($canPmoReturnAct)
                     <button type="button" onclick="openMonthlyReturnModal()"
                         class="px-3.5 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold text-xs shadow-2xs transition inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span>Return</span>
                     </button>
+                @endif
 
+                @if ($canPmoAct)
                     <form method="POST" action="{{ route('monthly-reports.evaluate') }}" class="inline"
                         data-confirm="Validate and lock the {{ $monthName }} {{ $year }} Monthly Accomplishment Report?"
                         data-confirm-title="Validate & Lock Report"
@@ -147,17 +165,17 @@
                     <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
                         <span class="px-2.5 text-[9.5px] font-black text-slate-400 uppercase tracking-wider">FY:</span>
                         @foreach ($availableYears as $y)
-                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $y, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null])) }}"
+                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $y, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
                                 class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition {{ $year === $y ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
                                 {{ $y }}
                             </a>
                         @endforeach
                     </div>
 
-                    @if ($isPmoOrExec)
-                        <form method="GET" action="{{ route('monthly-reports.index') }}" class="inline-flex items-center gap-2">
-                            <input type="hidden" name="year" value="{{ $year }}">
-                            <input type="hidden" name="month" value="{{ $month }}">
+                    <form method="GET" action="{{ route('monthly-reports.index') }}" class="inline-flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="year" value="{{ $year }}">
+                        <input type="hidden" name="month" value="{{ $month }}">
+                        @if ($isPmoOrExec)
                             <select name="operating_unit_id" onchange="this.form.submit()"
                                 class="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                                 @foreach ($operatingUnits as $ou)
@@ -166,8 +184,16 @@
                                     </option>
                                 @endforeach
                             </select>
-                        </form>
-                    @endif
+                        @endif
+                        <select name="fund_source_id" onchange="this.form.submit()"
+                            class="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 text-xs font-bold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            @foreach ($fundSources as $fs)
+                                <option value="{{ $fs->id }}" {{ (int) $selectedFundSourceId === (int) $fs->id ? 'selected' : '' }}>
+                                    [{{ $fs->code }}] {{ $fs->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </form>
                 </div>
 
                 @if ($isPmoReviewer)
@@ -183,10 +209,10 @@
                 @foreach ($months as $mNum => $mLabel)
                     @php
                         $periodForMonth = $reportingPeriodsByMonth->get($mNum);
-                        $mOpen = $periodForMonth && $periodForMonth->status === 'open';
+                        $mOpen = $periodForMonth && $periodForMonth->isCurrentlyOpen();
                         $mSelected = $month === $mNum;
                     @endphp
-                    <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $mNum, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null])) }}"
+                    <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $mNum, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
                         class="px-2 py-1.5 rounded-xl border text-center transition flex flex-col items-center justify-center gap-0.5 {{ $mSelected ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : ($mOpen ? 'bg-emerald-50/70 text-emerald-900 border-emerald-300 hover:bg-emerald-100/70' : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100') }}">
                         <span class="text-[11px] font-extrabold">{{ substr($mLabel, 0, 3) }}</span>
                         <span class="text-[9px] font-bold uppercase tracking-wider {{ $mSelected ? ($mOpen ? 'text-emerald-300' : 'text-slate-300') : ($mOpen ? 'text-emerald-700' : 'text-slate-400') }}">
@@ -206,7 +232,7 @@
                     Monthly accomplishments can only be encoded once {{ $selectedOu?->name ?? 'this operating unit' }} has a PMO-approved BED-2 target baseline for FY {{ $year }}.
                 </p>
                 <div class="pt-1">
-                    <a href="{{ route('bed2-plans.index', array_filter(['year' => $year, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null])) }}"
+                    <a href="{{ route('bed2-plans.index', array_filter(['year' => $year, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
                         class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
                         Go to BED-2 Target Plans &rarr;
                     </a>
@@ -220,12 +246,21 @@
                         <p class="font-semibold">
                             <strong>Reporting Period Locked:</strong> <strong>{{ $monthName }} {{ $year }}</strong> is currently
                             <strong>{{ $reportingPeriod ? strtoupper($reportingPeriod->status) : 'NOT OPEN' }}</strong>.
-                            Encoders can only input accomplishments when PMO sets this month's Reporting Period to <strong>Open</strong> (or approves an Unlock Request).
+                            @if ($reportingPeriod?->window_start && now()->lt($reportingPeriod->window_start))
+                                Scheduled window opens <strong>{{ $reportingPeriod->window_start->format('M d, Y g:i A') }}</strong>
+                                @if ($reportingPeriod->window_end)
+                                    until <strong>{{ $reportingPeriod->window_end->format('M d, Y g:i A') }}</strong>.
+                                @endif
+                            @elseif ($reportingPeriod?->window_end && now()->gt($reportingPeriod->window_end))
+                                Submission window ended on <strong>{{ $reportingPeriod->window_end->format('M d, Y g:i A') }}</strong>.
+                            @else
+                                Encoders can only input accomplishments when PMO opens this reporting period within its scheduled window (or approves an Unlock Request).
+                            @endif
                         </p>
                     </div>
                     <div class="flex items-center gap-2">
                         @if (! auth()->user()->hasRole('higher-up'))
-                            <a href="{{ route('unlock-requests.index', ['year' => $year, 'month' => $month]) }}"
+                            <a href="{{ route('unlock-requests.index', ['year' => $year, 'month' => $month, 'fund_source_id' => $selectedFundSourceId ?? null]) }}"
                                 class="px-3 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-[11px] whitespace-nowrap transition">
                                 Request Unlock &rarr;
                             </a>
@@ -261,6 +296,7 @@
             <form id="monthlyReportForm" method="POST" action="{{ route('monthly-reports.save') }}">
                 @csrf
                 <input type="hidden" name="operating_unit_id" value="{{ $selectedOuId }}">
+                <input type="hidden" name="fund_source_id" value="{{ $selectedFundSourceId ?? '' }}">
                 <input type="hidden" name="year" value="{{ $year }}">
                 <input type="hidden" name="month" value="{{ $month }}">
                 <input type="hidden" name="action" id="monthlyFormAction" value="draft">
@@ -530,7 +566,7 @@
                                                             title="{{ $mov->file_name }}">
                                                             📎 {{ $mov->file_name }}
                                                         </a>
-                                                        @if ($canEncode)
+                                                        @if ($allowDeleteMovBtn)
                                                             <button type="button"
                                                                 onclick="deleteMovFile('{{ route('monthly-reports.mov.destroy', $mov) }}', this)"
                                                                 class="text-slate-400 hover:text-rose-600 font-bold leading-none shrink-0"
@@ -539,7 +575,7 @@
                                                     </div>
                                                 @endforeach
                                             </div>
-                                            @if ($canEncode)
+                                            @if ($allowUploadMovBtn)
                                                 <label class="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-dashed border-slate-300 hover:border-emerald-400 text-[10.5px] font-bold text-slate-600 hover:text-emerald-800 cursor-pointer transition">
                                                     <input type="file" class="hidden" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.csv"
                                                         onchange="uploadMovFile(this, {{ $plan->id }}, {{ $year }}, {{ $month }})">
@@ -559,7 +595,7 @@
         @endif
     </div>
 
-    @if ($monthlyReport && ($canHeadAct || $canPmoAct))
+    @if ($monthlyReport && ($canHeadReturnAct || $canPmoReturnAct))
         <!-- Return Monthly Report Modal -->
         <div id="monthlyReturnModal"
             class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">

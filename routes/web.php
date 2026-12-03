@@ -2,6 +2,7 @@
 
 // web.php
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\FundSourceController;
 use App\Http\Controllers\Admin\OperatingUnitController;
 use App\Http\Controllers\Admin\PAPController;
 use App\Http\Controllers\Admin\PerformanceIndicatorController;
@@ -11,6 +12,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Bed2PlanController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\Head\ReviewController as HeadReviewController;
 use App\Http\Controllers\MonthlyReportController;
 use App\Http\Controllers\ProfileController;
@@ -26,6 +28,7 @@ Route::get('/', function () {
     }
     $currentReportingPeriod = null;
     try {
+        ReportingPeriod::syncWindowStatuses();
         $currentReportingPeriod = ReportingPeriod::where('is_active', true)
             ->orWhere('status', 'open')
             ->orderByDesc('is_active')
@@ -64,11 +67,12 @@ Route::middleware('auth')->group(function () {
         return app(AuthController::class)->redirectUserByRole(Auth::user());
     })->name('dashboard');
     // User Profile
+    Route::get('/search', GlobalSearchController::class)->name('global-search');
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
     Route::put('/profile', [ProfileController::class, 'updateProfile'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     // BED-2 Target Plans Module
-    Route::post('/bed2-plans/rollover',[Bed2PlanController::class, 'rolloverYear'])->name('bed2-plans.rollover');
+    Route::post('/bed2-plans/rollover', [Bed2PlanController::class, 'rolloverYear'])->name('bed2-plans.rollover');
     Route::post('/bed2-plans/batch-submit-head', [Bed2PlanController::class, 'batchSubmitHead'])->name('bed2-plans.batch-submit-head');
     Route::post('/bed2-plans/batch-head-approve', [Bed2PlanController::class, 'batchHeadApprove'])->name('bed2-plans.batch-head-approve');
     Route::post('/bed2-plans/batch-pmo-approve', [Bed2PlanController::class, 'batchPmoApprove'])->name('bed2-plans.batch-pmo-approve');
@@ -120,6 +124,10 @@ Route::middleware('auth')->group(function () {
         Route::post('reporting-periods/{reportingPeriod}/notify', [ReportingPeriodController::class, 'notifyDivisions'])->name('reporting-periods.notify');
         Route::resource('operating-units', OperatingUnitController::class)->except(['show']);
         Route::patch('operating-units/{operatingUnit}/toggle-status', [OperatingUnitController::class, 'toggleStatus'])->name('operating-units.toggle-status');
+
+        // Funding Sources Module
+        Route::resource('fund-sources', FundSourceController::class)->except(['show', 'create', 'edit']);
+        Route::patch('fund-sources/{fundSource}/toggle-status', [FundSourceController::class, 'toggleStatus'])->name('fund-sources.toggle-status');
 
         // Programs / PAPs & Indicators Module
         Route::resource('paps', PAPController::class)->except(['show']);

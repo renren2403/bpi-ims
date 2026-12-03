@@ -1,5 +1,7 @@
 <?php
-//DatabaseSeeder.php
+
+// DatabaseSeeder.php
+
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
@@ -12,6 +14,7 @@ class DatabaseSeeder extends Seeder
             RoleAndPermissionSeeder::class,
             PermissionSeeder::class,
             OperatingUnitSeeder::class,
+            FundSourceSeeder::class,
             PAPSeeder::class,
             BpiProgramCatalogSeeder::class,
             UserSeeder::class,

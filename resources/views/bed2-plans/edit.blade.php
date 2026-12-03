@@ -8,6 +8,11 @@
                     <span class="text-xs font-bold text-slate-500 font-mono">
                         FY {{ $bed2Plan->year }}
                     </span>
+                    @if ($bed2Plan->fundSource)
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
+                            [{{ $bed2Plan->fundSource->code }}] {{ $bed2Plan->fundSource->name }}
+                        </span>
+                    @endif
                     <span class="text-slate-300">&bull;</span>
                     <span
                         class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ $bed2Plan->statusBadgeClass() }}">

@@ -6,10 +6,12 @@ use App\Mail\WorkflowAlertMail;
 use App\Mail\WorkflowNotifier;
 use App\Models\AuditLog;
 use App\Models\Bed2Plan;
+use App\Models\FundSource;
 use App\Models\MeansOfVerification;
 use App\Models\MonthlyReport;
 use App\Models\MonthlyReportItem;
 use App\Models\OperatingUnit;
+use App\Models\Permission;
 use App\Models\ReportingPeriod;
 use App\Models\UnlockRequest;
 use App\Models\User;
@@ -49,15 +51,16 @@ class MonthlyReportController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        $isPmoOrExec = $currentUser->can('bed2.manage_all_units')
-            || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
+        $canViewReports = $this->hasReportPermission($currentUser, 'reports.view', ['admin', 'evaluator', 'higher-up', 'ou-head', 'encoder'])
+            || $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder']);
 
-        if (! $isPmoOrExec
-            && ! $currentUser->hasAnyRole(['encoder', 'ou-head'])
-            && ! $currentUser->can('reports.view')
-            && ! $currentUser->can('reports.create')) {
+        if (! $canViewReports) {
             abort(403, 'Unauthorized to view monthly accomplishment reports.');
         }
+
+        $isPmoOrExec = $this->canAccessAllUnitsForReports($currentUser);
+
+        ReportingPeriod::syncWindowStatuses();
 
         $activePeriod = ReportingPeriod::where('is_active', true)
             ->where('status', 'open')
@@ -95,16 +98,45 @@ class MonthlyReportController extends Controller
 
         $selectedOu = $selectedOuId ? OperatingUnit::find($selectedOuId) : null;
 
+        FundSource::defaultId();
+        $approvedFundSourceIds = $selectedOuId
+            ? Bed2Plan::where('operating_unit_id', $selectedOuId)
+                ->where('year', $year)
+                ->where('status', 'approved')
+                ->select('fund_source_id')
+                ->distinct()
+                ->pluck('fund_source_id')
+                ->filter()
+                ->values()
+            : collect();
+
+        $fundSources = $approvedFundSourceIds->isNotEmpty()
+            ? FundSource::whereIn('id', $approvedFundSourceIds)
+                ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+                ->orderBy('code')
+                ->get()
+            : FundSource::where('is_active', true)
+                ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+                ->orderBy('code')
+                ->get();
+
+        $requestedFundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+        $selectedFundSource = ($requestedFundSourceId && $fundSources->contains('id', $requestedFundSourceId))
+            ? $fundSources->firstWhere('id', $requestedFundSourceId)
+            : ($fundSources->first() ?? FundSource::find(FundSource::defaultId()));
+        $selectedFundSourceId = (int) ($selectedFundSource?->id ?? FundSource::defaultId());
+
         $reportingPeriodsByMonth = ReportingPeriod::where('year', $year)
             ->get()
             ->keyBy('month');
         $reportingPeriod = $reportingPeriodsByMonth->get($month);
-        $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->status === 'open';
+        $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->isCurrentlyOpen();
 
         $approvedPlans = $selectedOuId
-            ? Bed2Plan::with(['pap', 'performanceIndicator'])
+            ? Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource'])
                 ->where('operating_unit_id', $selectedOuId)
                 ->where('year', $year)
+                ->where('fund_source_id', $selectedFundSourceId)
                 ->where('status', 'approved')
                 ->orderBy('pap_id')
                 ->orderBy('id')
@@ -112,10 +144,11 @@ class MonthlyReportController extends Controller
             : collect();
 
         $monthlyReport = ($selectedOuId)
-            ? MonthlyReport::with(['items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+            ? MonthlyReport::with(['fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
                 ->where('operating_unit_id', $selectedOuId)
                 ->where('year', $year)
                 ->where('month', $month)
+                ->where('fund_source_id', $selectedFundSourceId)
                 ->first()
             : null;
 
@@ -127,14 +160,23 @@ class MonthlyReportController extends Controller
 
         $hasActiveUnlock = $this->hasActiveUnlock($monthlyReport);
         $reportStatus = $monthlyReport?->status ?? 'draft';
-        $isAuthor = ! $currentUser->hasRole('higher-up')
-            && ($currentUser->hasAnyRole(['encoder', 'ou-head', 'superadmin', 'admin', 'evaluator'])
-                || $currentUser->can('reports.create'));
-        $canEncode = $isAuthor
+        $canCreateReport = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder']);
+        $canEditReport = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.edit', ['admin', 'encoder']);
+        $canSubmitReport = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.submit', ['admin', 'encoder']);
+        $canUploadMov = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.upload_mov', ['admin', 'encoder']);
+        $canDeleteMov = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.delete_mov', ['admin', 'encoder']);
+
+        $canSaveDraft = ($monthlyReport ? $canEditReport : $canCreateReport)
             && $selectedOuId !== null
             && $approvedPlans->isNotEmpty()
             && ($isPeriodOpen || $hasActiveUnlock)
             && in_array($reportStatus, ['draft', 'returned'], true);
+        $canSubmitToChief = $canSubmitReport
+            && $selectedOuId !== null
+            && $approvedPlans->isNotEmpty()
+            && ($isPeriodOpen || $hasActiveUnlock)
+            && in_array($reportStatus, ['draft', 'returned'], true);
+        $canEncode = $canSaveDraft || $canSubmitToChief || $canUploadMov || $canDeleteMov;
 
         $availableYears = collect([
             ...Bed2Plan::select('year')->distinct()->pluck('year')->map(fn (mixed $y): int => (int) $y)->all(),
@@ -144,8 +186,9 @@ class MonthlyReportController extends Controller
         ])->unique()->sortDesc()->values()->all();
 
         $months = self::MONTHS;
-        $isHead = $currentUser->hasRole('ou-head') || $currentUser->can('bed2.head_endorse');
-        $isPmoReviewer = $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']) || $currentUser->can('bed2.pmo_approve');
+        $isHead = $this->hasReportPermission($currentUser, 'reports.head_endorse', ['admin', 'ou-head']);
+        $isPmoReviewer = $this->hasReportPermission($currentUser, 'reports.evaluate', ['admin', 'evaluator']);
+        $canReturnReport = $this->hasReportPermission($currentUser, 'reports.return', ['admin', 'evaluator', 'ou-head']);
 
         return view('monthly-reports.index', compact(
             'months',
@@ -155,6 +198,9 @@ class MonthlyReportController extends Controller
             'operatingUnits',
             'selectedOu',
             'selectedOuId',
+            'fundSources',
+            'selectedFundSource',
+            'selectedFundSourceId',
             'reportingPeriodsByMonth',
             'reportingPeriod',
             'isPeriodOpen',
@@ -165,9 +211,14 @@ class MonthlyReportController extends Controller
             'otherMonthsActuals',
             'reportStatus',
             'canEncode',
+            'canSaveDraft',
+            'canSubmitToChief',
+            'canUploadMov',
+            'canDeleteMov',
             'isPmoOrExec',
             'isHead',
             'isPmoReviewer',
+            'canReturnReport',
         ));
     }
 
@@ -181,13 +232,16 @@ class MonthlyReportController extends Controller
         if ($currentUser->hasRole('higher-up')) {
             abort(403, 'Executives cannot encode monthly accomplishment reports.');
         }
-        $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
-        if (! $isPrivileged && ! $currentUser->hasAnyRole(['encoder', 'ou-head']) && ! $currentUser->can('reports.create')) {
+        $isPrivileged = $this->canAccessAllUnitsForReports($currentUser);
+        if (! $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder'])
+            && ! $this->hasReportPermission($currentUser, 'reports.edit', ['admin', 'encoder'])
+            && ! $this->hasReportPermission($currentUser, 'reports.submit', ['admin', 'encoder'])) {
             abort(403, 'Unauthorized to encode monthly accomplishment reports.');
         }
 
         $validated = $request->validate([
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
             'year' => ['required', 'integer', 'min:2020', 'max:2099'],
             'month' => ['required', 'integer', 'min:1', 'max:12'],
             'action' => ['required', 'in:draft,submit'],
@@ -202,6 +256,7 @@ class MonthlyReportController extends Controller
         $year = (int) $validated['year'];
         $month = (int) $validated['month'];
         $action = $validated['action'];
+        $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
 
         $ouId = ($isPrivileged && ! empty($validated['operating_unit_id']))
             ? (int) $validated['operating_unit_id']
@@ -214,6 +269,8 @@ class MonthlyReportController extends Controller
             abort(403, 'You may only encode monthly accomplishments for your own Operating Unit.');
         }
 
+        ReportingPeriod::syncWindowStatuses();
+
         $reportingPeriod = ReportingPeriod::where('year', $year)
             ->where('month', $month)
             ->first();
@@ -221,18 +278,29 @@ class MonthlyReportController extends Controller
         $existingReport = MonthlyReport::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('month', $month)
+            ->where('fund_source_id', $fundSourceId)
             ->first();
 
-        $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->status === 'open';
+        if ($action === 'submit') {
+            if (! $this->hasReportPermission($currentUser, 'reports.submit', ['admin', 'encoder'])) {
+                abort(403, 'Unauthorized to submit monthly accomplishment reports.');
+            }
+        } elseif ($existingReport) {
+            if (! $this->hasReportPermission($currentUser, 'reports.edit', ['admin', 'encoder'])) {
+                abort(403, 'Unauthorized to edit monthly accomplishment entries.');
+            }
+        } elseif (! $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder'])) {
+            abort(403, 'Unauthorized to create monthly accomplishment reports.');
+        }
+
+        $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->isCurrentlyOpen();
         $hasActiveUnlock = $this->hasActiveUnlock($existingReport);
 
         if (! $isPeriodOpen && ! $hasActiveUnlock) {
             $monthName = self::MONTHS[$month] ?? "Month {$month}";
+            $lockReason = $this->describePeriodLockReason($reportingPeriod, $monthName, $year);
 
-            return back()->withInput()->with(
-                'error',
-                "Accomplishment encoding is locked: {$monthName} {$year} does not have an open reporting period."
-            );
+            return back()->withInput()->with('error', $lockReason);
         }
 
         if ($existingReport && ! in_array($existingReport->status, ['draft', 'returned'], true)) {
@@ -242,6 +310,7 @@ class MonthlyReportController extends Controller
         $approvedPlans = Bed2Plan::with('performanceIndicator')
             ->where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->where('status', 'approved')
             ->get()
             ->keyBy('id');
@@ -329,9 +398,10 @@ class MonthlyReportController extends Controller
             );
         }
 
-        $report = DB::transaction(function () use ($existingReport, $ouId, $reportingPeriod, $year, $month, $action, $currentUser, $preparedItems): MonthlyReport {
+        $report = DB::transaction(function () use ($existingReport, $ouId, $fundSourceId, $reportingPeriod, $year, $month, $action, $currentUser, $preparedItems): MonthlyReport {
             $payload = [
                 'reporting_period_id' => $reportingPeriod?->id,
+                'fund_source_id' => $fundSourceId,
                 'year' => $year,
                 'month' => $month,
                 'status' => $action === 'submit' ? 'submitted' : 'draft',
@@ -386,7 +456,7 @@ class MonthlyReportController extends Controller
             : "{$monthName} {$year} Monthly Accomplishment draft saved.";
 
         return redirect()
-            ->route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $ouId])
+            ->route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $ouId, 'fund_source_id' => $fundSourceId])
             ->with('status', $msg);
     }
 
@@ -397,8 +467,8 @@ class MonthlyReportController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        if (! $currentUser->hasRole('ou-head') && ! $currentUser->can('bed2.head_endorse') && ! $currentUser->hasAnyRole(['superadmin', 'admin'])) {
-            abort(403, 'Only the Division Chief or Administrator can endorse monthly reports.');
+        if (! $this->hasReportPermission($currentUser, 'reports.head_endorse', ['admin', 'ou-head'])) {
+            abort(403, 'Only users with Division endorsement authority (reports.head_endorse) may endorse monthly reports.');
         }
 
         $validated = $request->validate([
@@ -406,7 +476,8 @@ class MonthlyReportController extends Controller
         ]);
 
         $report = MonthlyReport::findOrFail($validated['monthly_report_id']);
-        if (! $currentUser->hasAnyRole(['superadmin', 'admin']) && (int) $report->operating_unit_id !== (int) $currentUser->operating_unit_id) {
+        $canManageAnyUnit = $currentUser->hasAnyRole(['superadmin', 'admin']) || $currentUser->can('bed2.manage_all_units');
+        if (! $canManageAnyUnit && (int) $report->operating_unit_id !== (int) $currentUser->operating_unit_id) {
             abort(403, 'Unauthorized access to another Operating Unit monthly report.');
         }
 
@@ -443,8 +514,8 @@ class MonthlyReportController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        if (! $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']) && ! $currentUser->can('bed2.pmo_approve')) {
-            abort(403, 'Only PMO Evaluators or Administrators can certify monthly reports.');
+        if (! $this->hasReportPermission($currentUser, 'reports.evaluate', ['admin', 'evaluator'])) {
+            abort(403, 'Only authorized PMO Evaluators (reports.evaluate) may certify monthly reports.');
         }
 
         $validated = $request->validate([
@@ -485,12 +556,13 @@ class MonthlyReportController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        $isPmo = $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']) || $currentUser->can('bed2.return');
-        $isHead = $currentUser->hasRole('ou-head') || $currentUser->can('bed2.head_endorse');
-
-        if (! $isPmo && ! $isHead) {
+        if (! $this->hasReportPermission($currentUser, 'reports.return', ['admin', 'evaluator', 'ou-head'])) {
             abort(403, 'Unauthorized to return monthly reports.');
         }
+
+        $isPmo = $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator'])
+            || $this->hasReportPermission($currentUser, 'reports.evaluate', ['admin', 'evaluator'])
+            || $currentUser->can('bed2.manage_all_units');
 
         $validated = $request->validate([
             'monthly_report_id' => ['required', 'integer', 'exists:monthly_reports,id'],
@@ -506,7 +578,7 @@ class MonthlyReportController extends Controller
             return back()->with('error', 'Only submitted or endorsed monthly reports can be returned for revision.');
         }
 
-        $stage = ($isHead && ! $isPmo) ? 'Division Chief' : 'PMO';
+        $stage = $isPmo ? 'PMO' : 'Division Chief';
         $report->update([
             'status' => 'returned',
             'remarks' => "Returned by {$stage}: ".trim($validated['remarks']),
@@ -539,10 +611,11 @@ class MonthlyReportController extends Controller
             abort(403, 'Executives cannot upload MOV files.');
         }
 
-        $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
-        if (! $isPrivileged && ! $currentUser->hasAnyRole(['encoder', 'ou-head']) && ! $currentUser->can('reports.create')) {
-            abort(403, 'Unauthorized to upload MOV files.');
+        if (! $this->hasReportPermission($currentUser, 'reports.upload_mov', ['admin', 'encoder'])) {
+            abort(403, 'Unauthorized to upload MOV files (requires reports.upload_mov).');
         }
+
+        $isPrivileged = $this->canAccessAllUnitsForReports($currentUser);
 
         $validated = $request->validate([
             'bed2_plan_id' => ['required', 'integer', 'exists:bed2_plans,id'],
@@ -563,17 +636,23 @@ class MonthlyReportController extends Controller
         $year = (int) $validated['year'];
         $month = (int) $validated['month'];
         $ouId = (int) $plan->operating_unit_id;
+        $fundSourceId = FundSource::resolveId($plan->fund_source_id);
+
+        ReportingPeriod::syncWindowStatuses();
 
         $reportingPeriod = ReportingPeriod::where('year', $year)->where('month', $month)->first();
         $existingReport = MonthlyReport::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('month', $month)
+            ->where('fund_source_id', $fundSourceId)
             ->first();
 
-        $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->status === 'open';
+        $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->isCurrentlyOpen();
         $hasActiveUnlock = $this->hasActiveUnlock($existingReport);
         if (! $isPeriodOpen && ! $hasActiveUnlock) {
-            return response()->json(['success' => false, 'message' => 'Reporting period is closed for this month.'], 422);
+            $monthName = self::MONTHS[$month] ?? "Month {$month}";
+
+            return response()->json(['success' => false, 'message' => $this->describePeriodLockReason($reportingPeriod, $monthName, $year)], 422);
         }
         if ($existingReport && ! in_array($existingReport->status, ['draft', 'returned'], true)) {
             return response()->json(['success' => false, 'message' => 'Submitted or validated reports cannot accept new MOV uploads.'], 422);
@@ -585,6 +664,7 @@ class MonthlyReportController extends Controller
         $report = $existingReport ?? MonthlyReport::create([
             'operating_unit_id' => $ouId,
             'reporting_period_id' => $reportingPeriod->id,
+            'fund_source_id' => $fundSourceId,
             'year' => $year,
             'month' => $month,
             'status' => 'draft',
@@ -652,8 +732,11 @@ class MonthlyReportController extends Controller
 
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        $canViewAll = $currentUser->can('bed2.manage_all_units')
-            || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
+        if (! $this->hasReportPermission($currentUser, 'reports.view', ['admin', 'evaluator', 'higher-up', 'ou-head', 'encoder'])) {
+            abort(403, 'Unauthorized to download MOV files.');
+        }
+
+        $canViewAll = $this->canAccessAllUnitsForReports($currentUser);
 
         if (! $canViewAll && (int) $currentUser->operating_unit_id !== (int) $report->operating_unit_id) {
             abort(403, 'Unauthorized to download MOV files for another Operating Unit.');
@@ -695,12 +778,19 @@ class MonthlyReportController extends Controller
             abort(403, 'Executives cannot delete MOV files.');
         }
 
-        $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
+        if (! $this->hasReportPermission($currentUser, 'reports.delete_mov', ['admin', 'encoder'])) {
+            abort(403, 'Unauthorized to delete MOV files (requires reports.delete_mov).');
+        }
+
+        $isPrivileged = $this->canAccessAllUnitsForReports($currentUser);
         if (! $isPrivileged && (int) $currentUser->operating_unit_id !== (int) $report->operating_unit_id) {
             abort(403, 'Unauthorized to delete MOV files for another Operating Unit.');
         }
 
-        $isPeriodOpen = $report->reportingPeriod !== null && $report->reportingPeriod->status === 'open';
+        ReportingPeriod::syncWindowStatuses();
+        $report->reportingPeriod?->refresh();
+
+        $isPeriodOpen = $report->reportingPeriod !== null && $report->reportingPeriod->isCurrentlyOpen();
         $hasActiveUnlock = $this->hasActiveUnlock($report);
         if (! in_array($report->status, ['draft', 'returned'], true) || (! $isPeriodOpen && ! $hasActiveUnlock)) {
             return response()->json(['success' => false, 'message' => 'MOV files cannot be removed after submission or outside an open window.'], 422);
@@ -733,7 +823,8 @@ class MonthlyReportController extends Controller
         $month = $ctx['month'];
         $monthName = $ctx['monthName'];
         $ouCode = $ctx['selectedOu']?->code ?? 'UNIT';
-        $filename = "Monthly-Accomplishment-{$ouCode}-FY{$year}-M{$month}.csv";
+        $fundCode = $ctx['selectedFundSource']?->code ? "-{$ctx['selectedFundSource']->code}" : '';
+        $filename = "Monthly-Accomplishment-{$ouCode}{$fundCode}-FY{$year}-M{$month}.csv";
 
         return response()->streamDownload(function () use ($ctx, $month, $monthName, $year): void {
             $handle = fopen('php://output', 'w');
@@ -809,15 +900,14 @@ class MonthlyReportController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        $isPmoOrExec = $currentUser->can('bed2.manage_all_units')
-            || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
+        $canViewReports = $this->hasReportPermission($currentUser, 'reports.view', ['admin', 'evaluator', 'higher-up', 'ou-head', 'encoder'])
+            || $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder']);
 
-        if (! $isPmoOrExec
-            && ! $currentUser->hasAnyRole(['encoder', 'ou-head'])
-            && ! $currentUser->can('reports.view')
-            && ! $currentUser->can('reports.create')) {
+        if (! $canViewReports) {
             abort(403, 'Unauthorized to export monthly accomplishment reports.');
         }
+
+        $isPmoOrExec = $this->canAccessAllUnitsForReports($currentUser);
 
         $year = (int) $request->input('year', date('Y'));
         $month = max(1, min(12, (int) $request->input('month', date('n'))));
@@ -826,18 +916,29 @@ class MonthlyReportController extends Controller
             : (int) $currentUser->operating_unit_id;
 
         $selectedOu = OperatingUnit::findOrFail($ouId);
-        $approvedPlans = Bed2Plan::with(['pap', 'performanceIndicator'])
+        $fundSourceId = $request->filled('fund_source_id')
+            ? (int) $request->input('fund_source_id')
+            : FundSource::resolveId(
+                Bed2Plan::where('operating_unit_id', $ouId)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->value('fund_source_id')
+            );
+        $selectedFundSource = FundSource::find($fundSourceId);
+        $approvedPlans = Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource'])
             ->where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->where('status', 'approved')
             ->orderBy('pap_id')
             ->orderBy('id')
             ->get();
 
-        $monthlyReport = MonthlyReport::with(['items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+        $monthlyReport = MonthlyReport::with(['fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
             ->where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('month', $month)
+            ->where('fund_source_id', $fundSourceId)
             ->first();
 
         $reportItemsByPlan = $monthlyReport
@@ -852,6 +953,7 @@ class MonthlyReportController extends Controller
             'month',
             'monthName',
             'selectedOu',
+            'selectedFundSource',
             'approvedPlans',
             'monthlyReport',
             'reportItemsByPlan',
@@ -1034,5 +1136,57 @@ class MonthlyReportController extends Controller
                 )
             );
         }
+    }
+
+    /**
+     * Enforce granular reports.* permissions when seeded, with role fallback when only base roles are seeded.
+     *
+     * @param  list<string>  $fallbackRoles
+     */
+    private function hasReportPermission(User $user, string $permission, array $fallbackRoles = []): bool
+    {
+        if ($user->hasRole('superadmin')) {
+            return true;
+        }
+
+        if (Permission::query()->where('name', $permission)->exists()) {
+            return $user->can($permission);
+        }
+
+        return ! empty($fallbackRoles) && $user->hasAnyRole($fallbackRoles);
+    }
+
+    /**
+     * Determine whether the user can switch across operating units when viewing or certifying monthly reports.
+     */
+    private function canAccessAllUnitsForReports(User $user): bool
+    {
+        if ($user->hasAnyRole(['superadmin', 'admin', 'higher-up'])) {
+            return true;
+        }
+
+        if ($user->hasRole('evaluator') && $this->hasReportPermission($user, 'reports.view', ['evaluator'])) {
+            return true;
+        }
+
+        return $this->hasReportPermission($user, 'reports.evaluate', ['admin', 'evaluator'])
+            || $user->can('bed2.manage_all_units');
+    }
+
+    private function describePeriodLockReason(?ReportingPeriod $period, string $monthName, int $year): string
+    {
+        if (! $period) {
+            return "Accomplishment encoding is locked: {$monthName} {$year} does not have an open reporting period.";
+        }
+
+        if ($period->window_start && now()->lt($period->window_start)) {
+            return "Accomplishment encoding is locked: {$monthName} {$year} opens on {$period->window_start->format('M d, Y g:i A')}.";
+        }
+
+        if ($period->window_end && now()->gt($period->window_end)) {
+            return "Accomplishment encoding is locked: {$monthName} {$year} submission window closed on {$period->window_end->format('M d, Y g:i A')}. Request an Unlock if revisions are needed.";
+        }
+
+        return "Accomplishment encoding is locked: {$monthName} {$year} does not have an open reporting period.";
     }
 }

@@ -100,17 +100,23 @@
                     <tbody class="divide-y divide-slate-100">
                         @forelse ($submissions as $submission)
                             @php
-                                $detailUrl = route('head.reviews.show', [
+                                $sameYearCount = $submissions->where('year', $submission->year)->count();
+                                $needsFundParam = $sameYearCount > 1 || (int) $submission->fund_source_id !== \App\Models\FundSource::defaultId();
+                                $detailUrl = route('head.reviews.show', array_filter([
                                     'year' => $submission->year,
+                                    'fund_source_id' => $needsFundParam ? $submission->fund_source_id : null,
                                     'status' => $statusTab,
-                                ]);
+                                ]));
                             @endphp
                             <tr class="hover:bg-emerald-50/30 transition group">
                                 <td class="py-3.5 px-4 border-r border-slate-200">
                                     <a href="{{ $detailUrl }}" class="block group-hover:text-emerald-700 transition">
-                                        <div class="flex items-center gap-2">
+                                        <div class="flex items-center gap-2 flex-wrap">
                                             <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">
                                                 BED-2
+                                            </span>
+                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                                {{ $submission->fund_source_code }}
                                             </span>
                                             <span class="font-black text-slate-900 text-sm group-hover:text-emerald-700 group-hover:underline">
                                                 {{ $submission->title }}

@@ -192,6 +192,8 @@
                             @php
                                 $ou = $submission['operating_unit'];
                                 $subYear = $submission['year'];
+                                $subFundSource = $submission['fund_source'] ?? null;
+                                $subFundSourceId = $submission['fund_source_id'] ?? null;
                                 $isBalanced = $submission['is_balanced'];
                                 $hasComments = $submission['has_comments'] ?? false;
                                 $commentCount = $submission['comment_count'] ?? 0;
@@ -199,10 +201,15 @@
                             <tr class="hover:bg-slate-50/70 transition">
                                 <td class="p-4 align-middle">
                                     <div class="font-extrabold text-slate-900 text-[13px]">{{ $ou?->name ?? 'Operating Unit' }}</div>
-                                    <div class="flex items-center gap-1.5 mt-1">
+                                    <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                                         @if ($ou?->code)
                                             <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
                                                 {{ $ou->code }}
+                                            </span>
+                                        @endif
+                                        @if ($subFundSource)
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                                {{ $subFundSource->code }}
                                             </span>
                                         @endif
                                         <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">
@@ -257,24 +264,27 @@
                                 </td>
                                 <td class="p-4 align-middle text-right">
                                     <div class="flex items-center justify-end gap-2">
-                                        <a href="{{ route('bed2-plans.index', ['year' => $subYear, 'operating_unit_id' => $ou?->id]) }}"
+                                        <a href="{{ route('bed2-plans.index', array_filter(['year' => $subYear, 'operating_unit_id' => $ou?->id, 'fund_source_id' => $subFundSourceId])) }}"
                                             class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition whitespace-nowrap">
                                             Inspect BED-2
                                         </a>
                                         @if ($ou)
                                             <button type="button"
-                                                onclick="openEvaluatorReturnModal('{{ $ou->id }}', '{{ e($ou->name) }}', '{{ $subYear }}')"
+                                                onclick="openEvaluatorReturnModal('{{ $ou->id }}', '{{ e($ou->name) }}', '{{ $subYear }}', '{{ $subFundSourceId }}', '{{ e($subFundSource?->code ?? 'GAA') }}')"
                                                 class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-xs transition whitespace-nowrap">
                                                 Return
                                             </button>
                                             <form action="{{ route('bed2-plans.batch-pmo-approve') }}" method="POST" class="inline"
-                                                data-confirm="Officially approve and lock the entire FY {{ $subYear }} BED-2 baseline for {{ $ou->name }}?"
+                                                data-confirm="Officially approve and lock the entire FY {{ $subYear }} ({{ $subFundSource?->code ?? 'GAA' }}) BED-2 baseline for {{ $ou->name }}?"
                                                 data-confirm-title="Approve & Lock Whole BED-2"
                                                 data-confirm-button="Approve & Lock BED-2"
                                                 data-confirm-tone="emerald">
                                                 @csrf
                                                 <input type="hidden" name="year" value="{{ $subYear }}">
                                                 <input type="hidden" name="operating_unit_id" value="{{ $ou->id }}">
+                                                @if ($subFundSourceId)
+                                                    <input type="hidden" name="fund_source_id" value="{{ $subFundSourceId }}">
+                                                @endif
                                                 <button type="submit"
                                                     @if (! $isBalanced || $hasComments) disabled title="{{ ! $isBalanced ? 'Cannot approve: One or more indicators have unbalanced monthly targets.' : 'Cannot approve: Active review comments are present. Inspect and clear comments or return the BED-2 first.' }}" @endif
                                                     class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed">
@@ -320,6 +330,7 @@
                     @csrf
                     <input type="hidden" name="year" id="evaluatorReturnYear" value="{{ $currentYear }}">
                     <input type="hidden" name="operating_unit_id" id="evaluatorReturnOuId" value="">
+                    <input type="hidden" name="fund_source_id" id="evaluatorReturnFundSourceId" value="">
 
                     <div>
                         <label for="evaluatorReturnRemarks" class="block font-bold text-slate-700 mb-1">
@@ -345,10 +356,12 @@
         </div>
 
         <script>
-            function openEvaluatorReturnModal(ouId, ouName, year) {
+            function openEvaluatorReturnModal(ouId, ouName, year, fundSourceId = '', fundSourceCode = '') {
                 document.getElementById('evaluatorReturnOuId').value = ouId;
                 document.getElementById('evaluatorReturnYear').value = year;
-                document.getElementById('evaluatorReturnSubtitle').textContent = `${ouName} • FY ${year}`;
+                document.getElementById('evaluatorReturnFundSourceId').value = fundSourceId || '';
+                const fsLabel = fundSourceCode ? ` • ${fundSourceCode}` : '';
+                document.getElementById('evaluatorReturnSubtitle').textContent = `${ouName} • FY ${year}${fsLabel}`;
                 const modal = document.getElementById('evaluatorReturnModal');
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
@@ -438,6 +451,12 @@
                 </table>
             </div>
         </div>
+
+        <!-- 14-OU x 12-Month Compliance Grid -->
+        @include('dashboard.partials._ou-compliance-grid')
+
+        <!-- Bureau-Wide Monthly Physical Rollup & RCA Summary -->
+        @include('dashboard.partials._bureau-monthly-rollup')
 
         <!-- Operating Units Submission Overview Table -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">

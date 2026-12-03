@@ -7,9 +7,9 @@
         $cycleEnd = $activeCycle ? \Illuminate\Support\Carbon::parse($activeCycle->window_end) : null;
         $submittableCount = $draftCount + $returnedCount;
         $underReviewIndicators = $submittedToHeadCount + $endorsedToPmoCount;
-        $pendingBedCount = $submittableCount > 0 ? 1 : 0;
-        $underReviewBedCount = $underReviewIndicators > 0 ? 1 : 0;
-        $approvedBedCount = ($totalIndicators > 0 && $approvedCount === $totalIndicators) ? 1 : 0;
+        $pendingBedCount = $pendingBedCount ?? ($submittableCount > 0 ? 1 : 0);
+        $underReviewBedCount = $underReviewBedCount ?? ($underReviewIndicators > 0 ? 1 : 0);
+        $approvedBedCount = $approvedBedCount ?? (($totalIndicators > 0 && $approvedCount === $totalIndicators) ? 1 : 0);
         $representativePlan = $returnedPlans->first() ?? $draftPlans->first() ?? $myPlans->first();
         $returnedRemarks = $returnedPlans->pluck('remarks')->filter()->unique()->values();
     @endphp
@@ -165,7 +165,7 @@
         @if ($approvedBedCount > 0)
             @php
                 $encMonthLabel = $activeCycle?->name ?? (\Carbon\Carbon::create()->month($currentMonthNumber)->format('F') . " {$currentYear}");
-                $encPeriodOpen = $activeCycle && $activeCycle->status === 'open';
+                $encPeriodOpen = $activeCycle && $activeCycle->isCurrentlyOpen();
                 $encReportStatus = $currentMonthlyReport?->status ?? 'draft';
             @endphp
             <div class="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -304,6 +304,29 @@
                     @endif
                 </div>
             </div>
+
+            @if (! empty($encoderFundSubmissions) && $encoderFundSubmissions->isNotEmpty())
+                <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-2.5">
+                    <span class="text-[10.5px] font-black uppercase tracking-wider text-slate-400">BED-2 by Fund Source:</span>
+                    @foreach ($encoderFundSubmissions as $fsSub)
+                        @php $fsModel = $fsSub['fund_source']; $fsRep = $fsSub['representative']; @endphp
+                        <a href="{{ route('bed2-plans.index', ['year' => $currentYear, 'fund_source_id' => $fsSub['fund_source_id']]) }}"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 text-xs shadow-2xs transition">
+                            <span class="font-black text-indigo-800">{{ $fsModel?->code ?? 'GAA' }}</span>
+                            <span class="text-slate-500 text-[11px]">{{ $fsSub['indicator_count'] }} ind.</span>
+                            @if ($fsRep)
+                                <span class="px-1.5 py-0.2 rounded-full text-[9.5px] font-extrabold border {{ $fsRep->statusBadgeClass() }}">
+                                    {{ $fsRep->statusLabel() }}
+                                </span>
+                            @endif
+                        </a>
+                    @endforeach
+                    <a href="{{ route('bed2-plans.create', ['year' => $currentYear]) }}"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[11px] transition ml-auto">
+                        <span>+ Create Another Fund Source BED-2</span>
+                    </a>
+                </div>
+            @endif
 
             @if ($myPlans->isEmpty())
                 <div class="p-5">

@@ -6,6 +6,7 @@ use App\Mail\WorkflowAlertMail;
 use App\Mail\WorkflowNotifier;
 use App\Models\AuditLog;
 use App\Models\Bed2Plan;
+use App\Models\FundSource;
 use App\Models\MonthlyReport;
 use App\Models\OperatingUnit;
 use App\Models\ReportingPeriod;
@@ -76,6 +77,7 @@ class UnlockRequestController extends Controller
             'requestedBy',
             'reviewedBy',
             'monthlyReport.reportingPeriod',
+            'monthlyReport.fundSource',
         ]);
 
         if (in_array($statusFilter, ['pending', 'approved', 'rejected'], true)) {
@@ -95,6 +97,13 @@ class UnlockRequestController extends Controller
 
         $defaultYear = $request->filled('year') ? (int) $request->input('year') : (int) date('Y');
         $defaultMonth = $request->filled('month') ? max(1, min(12, (int) $request->input('month'))) : (int) date('n');
+        $fundSources = FundSource::where('is_active', true)
+            ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+            ->orderBy('code')
+            ->get();
+        $defaultFundSourceId = $request->filled('fund_source_id')
+            ? (int) $request->input('fund_source_id')
+            : FundSource::defaultId();
         $canCreateRequest = ! $isExecutive
             && ($currentUser->hasAnyRole(['encoder', 'ou-head', 'superadmin', 'admin', 'evaluator'])
                 || $currentUser->can('unlock_requests.create'));
@@ -105,6 +114,7 @@ class UnlockRequestController extends Controller
             'unlockRequests',
             'metrics',
             'operatingUnits',
+            'fundSources',
             'statusFilter',
             'ouFilter',
             'isPmoReviewer',
@@ -112,6 +122,7 @@ class UnlockRequestController extends Controller
             'canCreateRequest',
             'defaultYear',
             'defaultMonth',
+            'defaultFundSourceId',
             'months'
         ));
     }
@@ -136,6 +147,7 @@ class UnlockRequestController extends Controller
 
         $validated = $request->validate([
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
             'year' => ['required', 'integer', 'min:2020', 'max:2099'],
             'month' => ['required', 'integer', 'min:1', 'max:12'],
             'reason' => ['required', 'string', 'min:5', 'max:2000'],
@@ -143,6 +155,7 @@ class UnlockRequestController extends Controller
 
         $year = (int) $validated['year'];
         $month = (int) $validated['month'];
+        $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
         $ouId = ($isPrivileged && ! empty($validated['operating_unit_id']))
             ? (int) $validated['operating_unit_id']
             : (int) $currentUser->operating_unit_id;
@@ -156,13 +169,16 @@ class UnlockRequestController extends Controller
 
         $hasApprovedBed2 = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->where('status', 'approved')
             ->exists();
         if (! $hasApprovedBed2) {
-            return back()->withInput()->with('error', "Cannot request unlock: No PMO-approved FY {$year} BED-2 baseline exists for this operating unit yet.");
+            return back()->withInput()->with('error', "Cannot request unlock: No PMO-approved FY {$year} BED-2 baseline exists for this operating unit and funding source yet.");
         }
 
         $monthName = self::MONTHS[$month] ?? "Month {$month}";
+        ReportingPeriod::syncWindowStatuses();
+
         $period = ReportingPeriod::firstOrCreate(
             [
                 'year' => $year,
@@ -181,6 +197,7 @@ class UnlockRequestController extends Controller
             [
                 'operating_unit_id' => $ouId,
                 'reporting_period_id' => $period->id,
+                'fund_source_id' => $fundSourceId,
             ],
             [
                 'year' => $year,
@@ -189,7 +206,7 @@ class UnlockRequestController extends Controller
             ]
         );
 
-        if ($period->status === 'open' && in_array($report->status, ['draft', 'returned'], true)) {
+        if ($period->isCurrentlyOpen() && in_array($report->status, ['draft', 'returned'], true)) {
             return back()->withInput()->with('error', "{$monthName} {$year} is already open for encoding on Monthly Reports.");
         }
 

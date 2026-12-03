@@ -72,6 +72,9 @@
             </div>
             <div class="text-right text-xs">
                 <p class="font-extrabold text-slate-900">{{ $selectedOu->name }} ({{ $selectedOu->code }})</p>
+                @if (! empty($selectedFundSource))
+                    <p class="text-indigo-800 font-bold">Fund Source: [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}</p>
+                @endif
                 <p class="text-slate-600">Period: <strong>{{ $monthName }} {{ $year }}</strong></p>
                 <p class="text-[10.5px] text-slate-500 uppercase font-bold mt-0.5">
                     Status: {{ strtoupper(str_replace('_', ' ', $monthlyReport?->status ?? 'draft')) }}

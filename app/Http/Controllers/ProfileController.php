@@ -116,6 +116,18 @@ class ProfileController extends Controller
         ]);
 
         try {
+            AuditLog::record(
+                action: 'profile.password_updated',
+                auditable: $user,
+                newValues: ['email' => $user->email],
+                request: $request,
+                userId: $user->id
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        try {
             Mail::to($user->email)->send(new PasswordChangedMail($user, now()->format('F j, Y g:i A'), $request->ip()));
         } catch (Throwable $e) {
             report($e);

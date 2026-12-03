@@ -167,6 +167,20 @@
                             onchange="changeOuOrYear()"
                             class="w-20 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-800 text-xs text-center focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
                     </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-bold text-slate-500 uppercase tracking-wider text-[11px]">Funding Source:</span>
+                        <select id="fundSourceSelector" onchange="changeOuOrYear()"
+                            class="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-800 text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 max-w-[260px]">
+                            @foreach ($fundSources as $fs)
+                                @php $fsRowCount = (int) ($ouFundSourceCounts[$fs->id] ?? 0); @endphp
+                                <option value="{{ $fs->id }}"
+                                    {{ (int) $selectedFundSourceId === (int) $fs->id ? 'selected' : '' }}>
+                                    [{{ $fs->code }}]
+                                    {{ $fs->name }}{{ $fsRowCount > 0 ? " ({$fsRowCount} rows)" : ' (New)' }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
                 <!-- Live Matrix Summary Status -->
                 <div class="flex items-center gap-2">
@@ -238,6 +252,7 @@
             @csrf
             <input type="hidden" name="operating_unit_id" value="{{ $defaultOuId }}">
             <input type="hidden" name="year" value="{{ $year }}">
+            <input type="hidden" name="fund_source_id" value="{{ $selectedFundSourceId }}">
             <!-- Table Container with Full Screen Height and Responsive Scrollbars -->
             <div
                 class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-285px)] min-h-[440px]">
@@ -400,7 +415,8 @@
                 <div>
                     <h3 class="text-sm font-extrabold text-slate-900">Import BED-2 Spreadsheet (CSV)</h3>
                     <p class="text-[11px] text-slate-500 mt-0.5">
-                        Supports direct Google Sheets <strong>File &rarr; Download &rarr; CSV</strong> (BED 2 tab), BPI-IPMS CSV exports, or our clean template.
+                        Supports direct Google Sheets <strong>File &rarr; Download &rarr; CSV</strong> (BED 2 tab), BPI-IPMS
+                        CSV exports, or our clean template.
                     </p>
                 </div>
                 <button type="button" onclick="closeCsvImportModal()"
@@ -408,10 +424,12 @@
             </div>
 
             <div class="p-5 space-y-4 text-xs">
-                <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between gap-3">
+                <div
+                    class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between gap-3">
                     <div>
                         <p class="font-bold text-indigo-950">Need a clean starting file?</p>
-                        <p class="text-[11px] text-indigo-700">Download the pre-formatted CSV template with sample Cumulative &amp; Recurring rows.</p>
+                        <p class="text-[11px] text-indigo-700">Download the pre-formatted CSV template with sample
+                            Cumulative &amp; Recurring rows.</p>
                     </div>
                     <a href="{{ route('bed2-plans.import.template') }}"
                         class="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-800 font-extrabold text-[11px] shrink-0 transition">
@@ -430,15 +448,19 @@
                 <div>
                     <p class="font-bold text-slate-700 mb-1.5">Import Mode</p>
                     <div class="grid grid-cols-2 gap-2">
-                        <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer hover:bg-slate-50">
-                            <input type="radio" name="csvImportMode" value="replace" checked class="text-emerald-600 focus:ring-emerald-500">
+                        <label
+                            class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer hover:bg-slate-50">
+                            <input type="radio" name="csvImportMode" value="replace" checked
+                                class="text-emerald-600 focus:ring-emerald-500">
                             <div>
                                 <span class="font-bold text-slate-800 block">Replace Worksheet</span>
                                 <span class="text-[10px] text-slate-500">Clear current grid &amp; load CSV</span>
                             </div>
                         </label>
-                        <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer hover:bg-slate-50">
-                            <input type="radio" name="csvImportMode" value="append" class="text-emerald-600 focus:ring-emerald-500">
+                        <label
+                            class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer hover:bg-slate-50">
+                            <input type="radio" name="csvImportMode" value="append"
+                                class="text-emerald-600 focus:ring-emerald-500">
                             <div>
                                 <span class="font-bold text-slate-800 block">Append Rows</span>
                                 <span class="text-[10px] text-slate-500">Keep existing rows above</span>
@@ -499,7 +521,8 @@
                     const dataRows = document.querySelectorAll('.data-row');
                     if (dataRows.length === 0) {
                         e.preventDefault();
-                        appAlert('Please add at least one Indicator Row before saving.', 'Indicator Required', 'amber');
+                        appAlert('Please add at least one Indicator Row before saving.',
+                            'Indicator Required', 'amber');
                         return false;
                     }
 
@@ -537,7 +560,11 @@
             const ouId = document.getElementById('ouSelector') ? document.getElementById('ouSelector').value :
                 '{{ $defaultOuId }}';
             const year = document.getElementById('yearSelector').value;
-            window.location.href = "{{ route('bed2-plans.create') }}?operating_unit_id=" + ouId + "&year=" + year;
+            const fundSourceId = document.getElementById('fundSourceSelector') ?
+                document.getElementById('fundSourceSelector').value :
+                '{{ $selectedFundSourceId }}';
+            window.location.href = "{{ route('bed2-plans.create') }}?operating_unit_id=" + ouId + "&year=" + year +
+                "&fund_source_id=" + fundSourceId;
         }
 
         // Dynamically auto-resizes multi-line textareas so content is cleanly wrapped and never truncated
@@ -1117,9 +1144,9 @@
             }
 
             const detectedMaintained = annualTarget > 0 && m.slice(1).every(val => Math.abs(val - annualTarget) < 0.01);
-            const targetMode = (planData && (planData.target_mode === 'maintained' || detectedMaintained))
-                ? 'maintained'
-                : 'cumulative';
+            const targetMode = (planData && (planData.target_mode === 'maintained' || detectedMaintained)) ?
+                'maintained' :
+                'cumulative';
 
             const cellComments = {};
             if (planData && Array.isArray(planData.comments)) {
@@ -1180,11 +1207,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                oninput="recalcRow(${idx})"
-                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                        </td>`;
+                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                    oninput="recalcRow(${idx})"
+                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                            </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-emerald-200 text-center align-middle relative min-w-[65px] w-[65px] ${q1Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-emerald-50/70'}" ${q1Comment ? `title="💬 ${escapeHtml(q1Comment)}"` : ''}>
                         ${q1Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1196,11 +1223,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                oninput="recalcRow(${idx})"
-                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                        </td>`;
+                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                    oninput="recalcRow(${idx})"
+                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                            </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-sky-200 text-center align-middle relative min-w-[65px] w-[65px] ${q2Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-sky-50/70'}" ${q2Comment ? `title="💬 ${escapeHtml(q2Comment)}"` : ''}>
                         ${q2Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1212,11 +1239,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                oninput="recalcRow(${idx})"
-                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                        </td>`;
+                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                    oninput="recalcRow(${idx})"
+                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                            </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-amber-200 text-center align-middle relative min-w-[65px] w-[65px] ${q3Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-amber-50/70'}" ${q3Comment ? `title="💬 ${escapeHtml(q3Comment)}"` : ''}>
                         ${q3Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1228,11 +1255,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                oninput="recalcRow(${idx})"
-                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                        </td>`;
+                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                    oninput="recalcRow(${idx})"
+                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                            </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-purple-200 text-center align-middle relative min-w-[65px] w-[65px] ${q4Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-purple-50/70'}" ${q4Comment ? `title="💬 ${escapeHtml(q4Comment)}"` : ''}>
                         ${q4Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1340,20 +1367,24 @@
             if (input) input.value = mode;
             if (btn) {
                 if (mode === 'maintained') {
-                    btn.className = 'mt-1 w-full px-1.5 py-0.5 rounded text-[9px] font-extrabold border transition bg-teal-50 text-teal-800 border-teal-300 hover:bg-teal-100';
+                    btn.className =
+                        'mt-1 w-full px-1.5 py-0.5 rounded text-[9px] font-extrabold border transition bg-teal-50 text-teal-800 border-teal-300 hover:bg-teal-100';
                     btn.innerText = '∞ Recurring';
                 } else {
-                    btn.className = 'mt-1 w-full px-1.5 py-0.5 rounded text-[9px] font-extrabold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100';
+                    btn.className =
+                        'mt-1 w-full px-1.5 py-0.5 rounded text-[9px] font-extrabold border transition bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100';
                     btn.innerText = '∑ Cumulative';
                 }
             }
             if (maintBtn) {
                 if (mode === 'maintained') {
-                    maintBtn.className = 'px-1 py-0.5 font-extrabold text-[10px] rounded border shadow-2xs transition whitespace-nowrap text-center bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300';
+                    maintBtn.className =
+                        'px-1 py-0.5 font-extrabold text-[10px] rounded border shadow-2xs transition whitespace-nowrap text-center bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300';
                     maintBtn.innerText = '↺ Cumul.';
                     maintBtn.title = 'Undo Maintained & switch back to Cumulative mode';
                 } else {
-                    maintBtn.className = 'px-1 py-0.5 font-extrabold text-[10px] rounded border shadow-2xs transition whitespace-nowrap text-center bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200';
+                    maintBtn.className =
+                        'px-1 py-0.5 font-extrabold text-[10px] rounded border shadow-2xs transition whitespace-nowrap text-center bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200';
                     maintBtn.innerText = '∞Maint';
                     maintBtn.title = 'Recurring / Maintained: copy Annual target into every month & quarter';
                 }
@@ -1426,10 +1457,10 @@
             if (balanceBadge) {
                 const variance = Math.round((total - annual) * 100) / 100;
                 const months = m.slice(1);
-                const maintainedValid = targetMode === 'maintained'
-                    && annual > 0
-                    && months.some(val => Math.abs(val - annual) < 0.01)
-                    && months.every(val => Math.abs(val) < 0.01 || Math.abs(val - annual) < 0.01);
+                const maintainedValid = targetMode === 'maintained' &&
+                    annual > 0 &&
+                    months.some(val => Math.abs(val - annual) < 0.01) &&
+                    months.every(val => Math.abs(val) < 0.01 || Math.abs(val - annual) < 0.01);
 
                 if (maintainedValid) {
                     balanceBadge.className =
@@ -1515,7 +1546,6 @@
             }
             recalcRow(idx);
         }
-
         async function removeSpreadsheetRow(idx) {
             const row = document.getElementById(`row_${idx}`);
             if (!row) return;
@@ -1590,30 +1620,26 @@
                 modal.classList.remove('flex');
             }
         }
-
         async function submitCsvImport() {
             const fileInput = document.getElementById('csvImportFile');
             const feedback = document.getElementById('csvImportFeedback');
             const submitBtn = document.getElementById('csvImportSubmitBtn');
             const modeEl = document.querySelector('input[name="csvImportMode"]:checked');
             const importMode = modeEl ? modeEl.value : 'replace';
-
             if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
                 if (feedback) {
-                    feedback.className = 'p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200';
+                    feedback.className =
+                        'p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200';
                     feedback.textContent = 'Please select a .csv or .tsv file first.';
                 }
                 return;
             }
-
             const formData = new FormData();
             formData.append('file', fileInput.files[0]);
-
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Parsing CSV...';
             }
-
             try {
                 const res = await fetch("{{ route('bed2-plans.import.parse') }}", {
                     method: 'POST',
@@ -1624,17 +1650,14 @@
                     },
                     body: formData,
                 });
-
                 const data = await res.json();
                 if (!res.ok || !data.success) {
                     throw new Error(data.message || 'Could not parse CSV file.');
                 }
-
                 const tbody = document.getElementById('sheetTbody');
                 if (importMode === 'replace' && tbody) {
                     tbody.innerHTML = '';
                 }
-
                 loadExistingPlansHierarchically(data.plans || []);
                 syncAllHierarchies();
                 updateSummaryCounters();
@@ -1651,7 +1674,8 @@
                 );
             } catch (err) {
                 if (feedback) {
-                    feedback.className = 'p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200';
+                    feedback.className =
+                        'p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200';
                     feedback.textContent = err.message || 'Failed to parse spreadsheet.';
                 }
             } finally {

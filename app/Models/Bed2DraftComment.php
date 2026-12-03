@@ -7,12 +7,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Bed2DraftComment extends Model
 {
+    protected static function booted(): void
+    {
+        static::creating(function (self $comment): void {
+            if ($comment->fund_source_id === null) {
+                $comment->fund_source_id = FundSource::defaultId();
+            }
+        });
+    }
+
     /**
      * @var array<int, string>
      */
     protected $fillable = [
         'operating_unit_id',
         'year',
+        'fund_source_id',
         'user_id',
         'comment',
     ];
@@ -30,6 +40,11 @@ class Bed2DraftComment extends Model
     public function operatingUnit(): BelongsTo
     {
         return $this->belongsTo(OperatingUnit::class);
+    }
+
+    public function fundSource(): BelongsTo
+    {
+        return $this->belongsTo(FundSource::class);
     }
 
     public function user(): BelongsTo

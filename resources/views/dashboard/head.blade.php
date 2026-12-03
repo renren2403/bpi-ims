@@ -186,39 +186,55 @@
 
             @if ($pendingHeadPlans->isNotEmpty())
                 @php
-                    $firstPending = $pendingHeadPlans->first();
-                    $pendingTotalTarget = (float) $pendingHeadPlans->sum('annual_target');
-                    $pendingPapsCount = $pendingHeadPlans->pluck('pap_id')->filter()->unique()->count();
+                    $pendingByFundSource = $pendingHeadPlans->groupBy(fn ($plan) => (int) ($plan->fund_source_id ?? \App\Models\FundSource::defaultId()));
                 @endphp
-                <div class="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-amber-50/30">
-                    <div class="flex items-start gap-3.5">
-                        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                        </div>
-                        <div class="space-y-1 text-xs">
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <span class="font-extrabold text-sm text-slate-900">
-                                    FY {{ $currentYear }} BED-2 Physical Target Plan
-                                </span>
-                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200 uppercase">
-                                    Waiting for Chief Endorsement
-                                </span>
+                <div class="divide-y divide-amber-200/60">
+                    @foreach ($pendingByFundSource as $fsId => $fsGroup)
+                        @php
+                            $firstPending = $fsGroup->first();
+                            $fsObj = $firstPending->fundSource;
+                            $pendingTotalTarget = (float) $fsGroup->sum('annual_target');
+                            $pendingPapsCount = $fsGroup->pluck('pap_id')->filter()->unique()->count();
+                            $needsFundParam = $pendingByFundSource->count() > 1 || (int) $fsId !== \App\Models\FundSource::defaultId();
+                            $reviewUrl = route('head.reviews.show', array_filter([
+                                'year' => $currentYear,
+                                'fund_source_id' => $needsFundParam ? $fsId : null,
+                            ]));
+                        @endphp
+                        <div class="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-amber-50/30">
+                            <div class="flex items-start gap-3.5">
+                                <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                </div>
+                                <div class="space-y-1 text-xs">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="font-extrabold text-sm text-slate-900">
+                                            FY {{ $currentYear }} BED-2 Physical Target Plan
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
+                                            {{ $fsObj?->code ?? 'GAA' }}
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200 uppercase">
+                                            Waiting for Chief Endorsement
+                                        </span>
+                                    </div>
+                                    <p class="text-slate-600">
+                                        <span class="font-bold text-slate-800">{{ $fsGroup->count() }} {{ \Illuminate\Support\Str::plural('Indicator', $fsGroup->count()) }}</span>
+                                        across {{ $pendingPapsCount }} {{ \Illuminate\Support\Str::plural('PAP', $pendingPapsCount) }}
+                                        &bull; Total Annual Target: <span class="font-mono font-extrabold text-slate-900">{{ number_format($pendingTotalTarget, 2) }}</span>
+                                        &bull; Submitted by <span class="font-semibold text-slate-800">{{ $firstPending->submittedBy?->name ?? 'Staff Encoder' }}</span>
+                                    </p>
+                                </div>
                             </div>
-                            <p class="text-slate-600">
-                                <span class="font-bold text-slate-800">{{ $pendingHeadPlans->count() }} {{ \Illuminate\Support\Str::plural('Indicator', $pendingHeadPlans->count()) }}</span>
-                                across {{ $pendingPapsCount }} {{ \Illuminate\Support\Str::plural('PAP', $pendingPapsCount) }}
-                                &bull; Total Annual Target: <span class="font-mono font-extrabold text-slate-900">{{ number_format($pendingTotalTarget, 2) }}</span>
-                                &bull; Submitted by <span class="font-semibold text-slate-800">{{ $firstPending->submittedBy?->name ?? 'Staff Encoder' }}</span>
-                            </p>
+                            <a href="{{ $reviewUrl }}"
+                                class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition shrink-0">
+                                Review &amp; Endorse Whole BED-2 &rarr;
+                            </a>
                         </div>
-                    </div>
-                    <a href="{{ route('head.reviews.show', ['year' => $currentYear]) }}"
-                        class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition shrink-0">
-                        Review &amp; Endorse Whole BED-2 &rarr;
-                    </a>
+                    @endforeach
                 </div>
             @else
                 <div class="p-8 text-center text-slate-500">

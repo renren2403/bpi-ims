@@ -12,6 +12,8 @@
             $isHead = !$isPmo && ($user->hasRole('ou-head') || $user->can('bed2.head_endorse'));
             $selectedOuId = request('operating_unit_id') ?: ($isPmo ? null : $user->operating_unit_id);
             $selectedOu = $selectedOuId ? $operatingUnits->firstWhere('id', $selectedOuId) : null;
+            $activeFundSourceId = $selectedFundSourceId ?? (request('fund_source_id') ? (int) request('fund_source_id') : null);
+            $selectedFundSource = ($activeFundSourceId && isset($fundSources)) ? $fundSources->firstWhere('id', $activeFundSourceId) : null;
             $currentStatus = request('status', '');
             $showOuColumn = ! $selectedOu;
             $tableColspan = $showOuColumn ? 19 : 18;
@@ -35,6 +37,11 @@
                         <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-slate-100 text-slate-700 uppercase tracking-wide border border-slate-200 flex items-center gap-1">
                             <span>🏛️</span>
                             <span>{{ $selectedOu->name }} ({{ $selectedOu->code }})</span>
+                        </span>
+                    @endif
+                    @if ($selectedFundSource)
+                        <span class="px-2 py-0.5 rounded-full text-[9.5px] font-black bg-indigo-100 text-indigo-800 uppercase tracking-wide border border-indigo-200">
+                            [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}
                         </span>
                     @endif
                     @if ($selectedOu && $representativePlan)
@@ -73,7 +80,7 @@
                 <!-- Group 1: Document Exports & Setup Utilities -->
                 <div class="flex items-center gap-2">
                     <div class="inline-flex rounded-xl shadow-2xs border border-slate-200 bg-white overflow-hidden text-xs">
-                        <a href="{{ route('bed2-plans.export.print', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId])) }}"
+                        <a href="{{ route('bed2-plans.export.print', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId])) }}"
                             target="_blank"
                             class="px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-bold transition inline-flex items-center gap-1.5 border-r border-slate-200/80 whitespace-nowrap"
                             title="Print Official DBM BED Form No. 2">
@@ -83,7 +90,7 @@
                             </svg>
                             <span>Print</span>
                         </a>
-                        <a href="{{ route('bed2-plans.export.csv', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId])) }}"
+                        <a href="{{ route('bed2-plans.export.csv', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId])) }}"
                             class="px-3 py-1.5 hover:bg-slate-50 text-emerald-700 font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap"
                             title="Download CSV / Excel">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -95,7 +102,7 @@
                     </div>
 
                     @if ($showEditButton)
-                        <a href="{{ route('bed2-plans.create', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'import' => 1])) }}"
+                        <a href="{{ route('bed2-plans.create', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId, 'import' => 1])) }}"
                             class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs rounded-xl border border-indigo-200 shadow-2xs transition inline-flex items-center gap-1.5 whitespace-nowrap"
                             title="Import BED-2 rows from a CSV or Google Sheets export">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -137,7 +144,7 @@
                                     <span>Edit BED-2</span>
                                 </button>
                             @else
-                                <a id="btn-edit-bed2" href="{{ route('bed2-plans.create', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId])) }}"
+                                <a id="btn-edit-bed2" href="{{ route('bed2-plans.create', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId])) }}"
                                     class="px-3.5 py-1.5 font-extrabold text-xs rounded-xl transition inline-flex items-center gap-1.5 whitespace-nowrap {{ $hasPrimarySignOffCta ? 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 shadow-2xs' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs shadow-emerald-600/20' }}">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         @if ($hasWholeBedContent)
@@ -210,6 +217,9 @@
                                 @csrf
                                 <input type="hidden" name="year" value="{{ $year }}">
                                 <input type="hidden" name="operating_unit_id" value="{{ $user->operating_unit_id }}">
+                                @if ($activeFundSourceId)
+                                    <input type="hidden" name="fund_source_id" value="{{ $activeFundSourceId }}">
+                                @endif
                                 <button type="submit"
                                     class="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition inline-flex items-center gap-1.5 whitespace-nowrap">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -230,6 +240,9 @@
                                 @csrf
                                 <input type="hidden" name="year" value="{{ $year }}">
                                 <input type="hidden" name="operating_unit_id" value="{{ $user->operating_unit_id }}">
+                                @if ($activeFundSourceId)
+                                    <input type="hidden" name="fund_source_id" value="{{ $activeFundSourceId }}">
+                                @endif
                                 <button id="btn-head-endorse-index" type="submit"
                                     @if ($hasIndexReviewComments) disabled title="Review comments are present. Return the BED-2 for revision or clear all comments before endorsing to PMO." @endif
                                     class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed">
@@ -251,6 +264,9 @@
                                 @csrf
                                 <input type="hidden" name="year" value="{{ $year }}">
                                 <input type="hidden" name="operating_unit_id" value="{{ $selectedOuId }}">
+                                @if ($activeFundSourceId)
+                                    <input type="hidden" name="fund_source_id" value="{{ $activeFundSourceId }}">
+                                @endif
                                 <button id="btn-pmo-lock-approve" type="submit"
                                     @if ($hasIndexReviewComments) disabled title="Review comments are present. Clear all comments or return the BED-2 for revision before approving." @endif
                                     class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-xs shadow-emerald-600/20 transition inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed">
@@ -343,7 +359,7 @@
                 @endif
 
                 <!-- Search Input -->
-                <div class="md:col-span-5 relative">
+                <div class="{{ $isPmo ? 'md:col-span-3' : 'md:col-span-4' }} relative">
                     <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -369,8 +385,21 @@
                     </div>
                 @endif
 
+                <!-- Funding Source Filter -->
+                <div class="{{ $isPmo ? 'md:col-span-2' : 'md:col-span-3' }}">
+                    <select name="fund_source_id" onchange="this.form.submit()"
+                        class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium text-xs text-slate-700">
+                        <option value="">💳 All Funding Sources</option>
+                        @foreach ($fundSources as $fs)
+                            <option value="{{ $fs->id }}" {{ (string) $activeFundSourceId === (string) $fs->id ? 'selected' : '' }}>
+                                [{{ $fs->code }}] {{ Str::limit($fs->name, 26) }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
                 <!-- Program / PAP Filter -->
-                <div class="{{ $isPmo ? 'md:col-span-2' : 'md:col-span-5' }}">
+                <div class="{{ $isPmo ? 'md:col-span-2' : 'md:col-span-3' }}">
                     <select name="pap_id"
                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium text-xs text-slate-700">
                         <option value="">All Programs / PAPs</option>
@@ -489,6 +518,7 @@
 
                     <tbody class="divide-y divide-slate-100">
                         @php
+                            $currentFundGroupKey = null;
                             $currentCategory = null;
                             $currentActivity = null;
                             $currentSubProgram = null;
@@ -497,6 +527,14 @@
 
                         @forelse ($plans as $plan)
                             @php
+                                $planFundGroupKey = ($showOuColumn ? $plan->operating_unit_id : 'ou').':'.($plan->fund_source_id ?? '0');
+                                if ($currentFundGroupKey !== $planFundGroupKey) {
+                                    $currentFundGroupKey = $planFundGroupKey;
+                                    $currentCategory = null;
+                                    $currentActivity = null;
+                                    $currentSubProgram = null;
+                                    $currentSubGroup = null;
+                                }
                                 $pap = $plan->pap;
                                 $categoryTitle = !empty(trim($pap?->category ?? ''))
                                     ? strtoupper(trim($pap->category))
@@ -530,6 +568,22 @@
 
                             {{-- 1. Program / PAP Hierarchy Row (Individual cells with column borders throughout) --}}
                             @if ($currentCategory !== $categoryTitle)
+                                @if ($currentActivity === null && $currentSubProgram === null && $plan->fundSource)
+                                    <tr class="bg-indigo-50/70 border-t-2 border-b border-indigo-200 select-none">
+                                        <td colspan="{{ $tableColspan }}" class="py-1.5 px-3">
+                                            <div class="flex items-center gap-2 text-[10.5px] font-black text-indigo-900 uppercase tracking-wider">
+                                                <span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                                    {{ $plan->fundSource->code }}
+                                                </span>
+                                                <span>{{ $plan->fundSource->name }}</span>
+                                                @if ($showOuColumn && $plan->operatingUnit)
+                                                    <span class="text-slate-400">&bull;</span>
+                                                    <span class="text-emerald-800">{{ $plan->operatingUnit->code }}</span>
+                                                @endif
+                                            </div>
+                                        </td>
+                                    </tr>
+                                @endif
                                 @php
                                     $currentCategory = $categoryTitle;
                                     $currentActivity = null;
@@ -876,6 +930,9 @@
                 @csrf
                 <input type="hidden" name="year" value="{{ $year }}">
                 <input type="hidden" name="operating_unit_id" id="returnOuId" value="">
+                @if ($activeFundSourceId)
+                    <input type="hidden" name="fund_source_id" value="{{ $activeFundSourceId }}">
+                @endif
 
                 <div id="index-return-modal-cell-comment-info" class="{{ $scopedCommentsCount > 0 ? '' : 'hidden' }} p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 font-semibold">
                     💬 <span id="index-return-modal-cell-comment-count">{{ $scopedCommentsCount }}</span> cell comment(s) attached and will be sent back with this BED-2.
@@ -1252,6 +1309,7 @@
                     body: JSON.stringify({
                         comment: text,
                         operating_unit_id: {{ $selectedOuId ?? 'null' }},
+                        fund_source_id: {{ $activeFundSourceId ?? 'null' }},
                     }),
                 });
                 const data = await res.json();
@@ -1292,6 +1350,7 @@
                     },
                     body: JSON.stringify({
                         operating_unit_id: {{ $selectedOuId ?? 'null' }},
+                        fund_source_id: {{ $activeFundSourceId ?? 'null' }},
                     }),
                 });
                 const data = await res.json();
@@ -1396,6 +1455,15 @@
                     <select name="operating_unit_id" required class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 font-semibold text-xs">
                         @foreach ($operatingUnits as $ou)
                             <option value="{{ $ou->id }}" {{ $selectedOuId == $ou->id ? 'selected' : '' }}>{{ $ou->name }} ({{ $ou->code }})</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 uppercase tracking-wider mb-1 text-[11px]">Funding Source <span class="text-rose-500">*</span></label>
+                    <select name="fund_source_id" required class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 font-semibold text-xs">
+                        @foreach ($fundSources->where('is_active', true) as $fs)
+                            <option value="{{ $fs->id }}" {{ (string) $activeFundSourceId === (string) $fs->id ? 'selected' : '' }}>[{{ $fs->code }}] {{ $fs->name }}</option>
                         @endforeach
                     </select>
                 </div>

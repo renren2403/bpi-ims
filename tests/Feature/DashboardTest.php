@@ -4,12 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\Bed2Plan;
 use App\Models\MonthlyReport;
+use App\Models\MonthlyReportItem;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
 use App\Models\ReportingPeriod;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -18,10 +20,15 @@ class DashboardTest extends TestCase
     use RefreshDatabase;
 
     protected User $adminUser;
+
     protected User $evaluatorUser;
+
     protected User $headUser;
+
     protected User $encoderUser;
+
     protected User $executiveUser;
+
     protected OperatingUnit $cpmd;
 
     protected function setUp(): void
@@ -337,7 +344,7 @@ class DashboardTest extends TestCase
 
     public function test_evaluator_dynamically_sees_roles_permission_button_when_granted_permission(): void
     {
-        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'roles.manage', 'guard_name' => 'web']);
+        Permission::firstOrCreate(['name' => 'roles.manage', 'guard_name' => 'web']);
         $this->evaluatorUser->givePermissionTo('roles.manage');
 
         $response = $this->actingAs($this->evaluatorUser)->get(route('evaluator.dashboard'));
@@ -416,5 +423,89 @@ class DashboardTest extends TestCase
         $adminRes = $this->actingAs($this->adminUser)->get(route('admin.dashboard'));
         $adminRes->assertOk();
         $adminRes->assertSee(route('unlock-requests.index'), false);
+    }
+
+    public function test_executive_evaluator_and_admin_dashboards_render_bureau_rollup_rca_summary_and_compliance_grid(): void
+    {
+        $year = (int) date('Y');
+        $nsqcs = OperatingUnit::create([
+            'name' => 'National Seed Quality Control Services',
+            'code' => 'NSQCS',
+            'type' => 'Division',
+            'is_active' => true,
+        ]);
+
+        $pap = PAP::create(['code' => 'B.01.a', 'name' => 'Crop Protection', 'is_active' => true]);
+        $ind = PerformanceIndicator::create([
+            'pap_id' => $pap->id,
+            'name' => 'Inspections Conducted',
+            'target_type' => 'cumulative',
+            'is_active' => true,
+        ]);
+
+        $plan = Bed2Plan::create([
+            'operating_unit_id' => $this->cpmd->id,
+            'pap_id' => $pap->id,
+            'performance_indicator_id' => $ind->id,
+            'year' => $year,
+            'annual_target' => 100,
+            'm1_target' => 20,
+            'q1_target' => 20,
+            'status' => 'approved',
+        ]);
+
+        $janPeriod = ReportingPeriod::create([
+            'name' => "January {$year}",
+            'year' => $year,
+            'month' => 1,
+            'window_start' => now()->subDays(10),
+            'window_end' => now()->subDays(5),
+            'status' => 'closed',
+            'is_active' => false,
+        ]);
+
+        $janReport = MonthlyReport::create([
+            'operating_unit_id' => $this->cpmd->id,
+            'reporting_period_id' => $janPeriod->id,
+            'year' => $year,
+            'month' => 1,
+            'status' => 'evaluated',
+        ]);
+
+        MonthlyReportItem::create([
+            'monthly_report_id' => $janReport->id,
+            'bed2_plan_id' => $plan->id,
+            'performance_indicator_id' => $ind->id,
+            'target' => 20,
+            'actual' => 15,
+            'variance' => -5,
+            'slippage_rate' => 25.0,
+            'status' => 'critical_slippage',
+            'root_cause' => 'Weather delay during field visit',
+            'immediate_correction' => 'Rescheduled field inspection team',
+            'preventative_action' => 'Booked advance regional transport',
+        ]);
+
+        $execRes = $this->actingAs($this->executiveUser)->get(route('executive.dashboard'));
+        $execRes->assertOk()
+            ->assertSee('Bureau-Wide Monthly Physical Rollup')
+            ->assertSee('75.0%')
+            ->assertSee('1/1')
+            ->assertSee('Weather delay during field visit')
+            ->assertSee('Monthly Submission Compliance Matrix')
+            ->assertSee('NSQCS');
+
+        $evalRes = $this->actingAs($this->evaluatorUser)->get(route('evaluator.dashboard'));
+        $evalRes->assertOk()
+            ->assertSee('Monthly Submission Compliance Matrix')
+            ->assertSee('Bureau-Wide Monthly Physical Rollup')
+            ->assertSee('CPMD')
+            ->assertSee('NSQCS');
+
+        $adminRes = $this->actingAs($this->adminUser)->get(route('admin.dashboard'));
+        $adminRes->assertOk()
+            ->assertSee('Monthly Submission Compliance Matrix')
+            ->assertSee('Bureau-Wide Monthly Physical Rollup')
+            ->assertSee('1/12');
     }
 }

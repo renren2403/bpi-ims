@@ -149,9 +149,13 @@
                 $canViewBed2 =
                     $sidebarUser &&
                     ($isStandardRole || $sidebarUser->can('bed2.view') || $sidebarUser->can('bed2.create'));
+                $reportsPermsSeeded = \App\Models\Permission::query()->where('name', 'reports.view')->exists();
                 $canViewReports =
                     $sidebarUser &&
-                    ($isStandardRole || $sidebarUser->can('reports.view') || $sidebarUser->can('reports.create'));
+                    ($sidebarUser->hasRole('superadmin') ||
+                        ($reportsPermsSeeded
+                            ? ($sidebarUser->can('reports.view') || $sidebarUser->can('reports.create'))
+                            : ($isStandardRole || $sidebarUser->can('reports.view') || $sidebarUser->can('reports.create'))));
                 $canViewUnlockRequests =
                     $sidebarUser &&
                     ($isStandardRole ||
@@ -165,6 +169,9 @@
                 $canManageOus =
                     $sidebarUser &&
                     ($isSuperadminOrAdmin || $isEvaluator || $sidebarUser->can('operating_units.manage'));
+                $canManageFundSources =
+                    $sidebarUser &&
+                    ($isSuperadminOrAdmin || $isEvaluator || $sidebarUser->can('fund_sources.manage'));
                 $canViewPaps =
                     $sidebarUser &&
                     ($isSuperadminOrAdmin ||
@@ -182,6 +189,7 @@
 
                 $hasAnyGovernanceAccess =
                     $canManageOus ||
+                    $canManageFundSources ||
                     $canViewPaps ||
                     $canManageUsers ||
                     $canManageRoles ||
@@ -218,8 +226,10 @@
                                         $sidebarUser->operating_unit_id,
                                     )
                                         ->where('status', 'submitted_to_head')
+                                        ->select(['year', 'fund_source_id'])
                                         ->distinct()
-                                        ->count('year');
+                                        ->get()
+                                        ->count();
                                 }
                             @endphp
                             <a href="{{ route('head.reviews.index') }}"
@@ -255,6 +265,7 @@
 
                         @if ($canViewReports)
                             @php
+                                \App\Models\ReportingPeriod::syncWindowStatuses();
                                 $sidebarActivePeriod = \App\Models\ReportingPeriod::where('status', 'open')
                                     ->orderByDesc('is_active')
                                     ->orderByDesc('year')
@@ -329,6 +340,27 @@
                                     <span
                                         class="px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-700 rounded-full">
                                         {{ \App\Models\OperatingUnit::count() }}
+                                    </span>
+                                </a>
+                            @endif
+
+                            <!-- Funding Sources Link -->
+                            @if ($canManageFundSources)
+                                <a href="{{ route('admin.fund-sources.index') }}"
+                                    class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition {{ request()->routeIs('admin.fund-sources.*')
+                                        ? 'bg-emerald-50 text-emerald-800 shadow-sm border border-emerald-200/50'
+                                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                    <div class="flex items-center gap-2.5">
+                                        <svg class="w-4 h-4 {{ request()->routeIs('admin.fund-sources.*') ? 'text-emerald-600' : 'text-slate-400' }}"
+                                            fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                                        </svg>
+                                        <span>Funding Sources</span>
+                                    </div>
+                                    <span
+                                        class="px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-700 rounded-full">
+                                        {{ \App\Models\FundSource::where('is_active', true)->count() }}
                                     </span>
                                 </a>
                             @endif
@@ -536,15 +568,16 @@
             class="h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-5 lg:px-6 flex items-center justify-between shrink-0 z-10">
             <!-- Search & Cycle Indicator (Left Anchor) -->
             <div class="flex items-center gap-4">
-                <div class="relative w-64 lg:w-72">
-                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" fill="none"
+                <button type="button" id="topbarSearchTrigger" onclick="openGlobalSearchModal()"
+                    class="relative w-64 lg:w-80 flex items-center justify-between pl-9 pr-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-400 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition text-left cursor-text">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2" fill="none"
                         stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
-                    <input type="text" placeholder="Search PAPs, indicators (Ctrl+K)..."
-                        class="w-full pl-9 pr-3 py-1.5 bg-slate-100/70 border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition">
-                </div>
+                    <span class="truncate">Search PAPs, indicators, units...</span>
+                    <kbd class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-500 shadow-2xs shrink-0">Ctrl+K</kbd>
+                </button>
 
                 <div class="h-5 w-px bg-slate-200 hidden md:block"></div>
 
@@ -970,6 +1003,248 @@
             document.addEventListener('keydown', function(e) {
                 if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
                     window.resolveAppDialog(false);
+                }
+            });
+        })();
+    </script>
+
+    <!-- Global Search Command Palette Modal (Ctrl+K) -->
+    <div id="globalSearchModal"
+        class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-start justify-center pt-16 sm:pt-24 px-4"
+        role="dialog" aria-modal="true" aria-labelledby="globalSearchModalInput">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[75vh]">
+            <div class="flex items-center gap-3 px-4 py-3 border-b border-slate-200/80 bg-slate-50/70">
+                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input type="text" id="globalSearchModalInput" autocomplete="off"
+                    placeholder="Search PAPs, indicators, BED-2 plans, fund sources, operating units..."
+                    class="flex-1 bg-transparent text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none">
+                <button type="button" onclick="closeGlobalSearchModal()"
+                    class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-500 hover:text-slate-700">
+                    ESC
+                </button>
+            </div>
+
+            <div id="globalSearchResults" class="overflow-y-auto divide-y divide-slate-100 p-2 text-xs min-h-[180px]">
+                <div class="py-8 text-center text-slate-400 font-semibold">
+                    Type to search across BPI-IPMS or pick a quick action...
+                </div>
+            </div>
+
+            <div class="px-4 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between text-[10.5px] text-slate-400 font-semibold">
+                <div class="flex items-center gap-3">
+                    <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">&uarr;&darr;</kbd> Navigate</span>
+                    <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">Enter</kbd> Open</span>
+                    <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">Esc</kbd> Close</span>
+                </div>
+                <span id="globalSearchStatus">Ready</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const modal = document.getElementById('globalSearchModal');
+            const input = document.getElementById('globalSearchModalInput');
+            const resultsEl = document.getElementById('globalSearchResults');
+            const statusEl = document.getElementById('globalSearchStatus');
+            const searchEndpoint = @json(route('global-search'));
+
+            if (!modal || !input || !resultsEl) {
+                return;
+            }
+
+            let debounceTimer = null;
+            let activeIndex = -1;
+            let flatLinks = [];
+            let activeController = null;
+
+            const BADGE_CLASSES = {
+                emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                purple: 'bg-purple-50 text-purple-700 border-purple-200',
+                sky: 'bg-sky-50 text-sky-700 border-sky-200',
+                amber: 'bg-amber-50 text-amber-800 border-amber-200',
+                slate: 'bg-slate-100 text-slate-600 border-slate-200',
+            };
+
+            function renderGroups(groups, query) {
+                resultsEl.innerHTML = '';
+                flatLinks = [];
+                activeIndex = -1;
+
+                if (!Array.isArray(groups) || groups.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'py-10 text-center text-slate-400 font-semibold';
+                    empty.textContent = query
+                        ? `No matches found for "${query}".`
+                        : 'No quick navigation items available.';
+                    resultsEl.appendChild(empty);
+                    if (statusEl) statusEl.textContent = '0 results';
+                    return;
+                }
+
+                let totalCount = 0;
+                groups.forEach((group) => {
+                    if (!group.items || group.items.length === 0) {
+                        return;
+                    }
+                    const section = document.createElement('div');
+                    section.className = 'py-1.5';
+
+                    const heading = document.createElement('div');
+                    heading.className = 'px-3 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400';
+                    heading.textContent = group.group;
+                    section.appendChild(heading);
+
+                    group.items.forEach((item) => {
+                        const rowIndex = flatLinks.length;
+                        const link = document.createElement('a');
+                        link.href = item.url;
+                        link.dataset.index = String(rowIndex);
+                        link.className = 'global-search-item flex items-center justify-between gap-3 px-3 py-2 rounded-xl hover:bg-emerald-50/70 transition group';
+
+                        const left = document.createElement('div');
+                        left.className = 'min-w-0';
+
+                        const title = document.createElement('div');
+                        title.className = 'font-bold text-slate-800 group-hover:text-emerald-800 truncate';
+                        title.textContent = item.title;
+
+                        const subtitle = document.createElement('div');
+                        subtitle.className = 'text-[11px] text-slate-400 truncate mt-0.5';
+                        subtitle.textContent = item.subtitle || '';
+
+                        left.appendChild(title);
+                        if (item.subtitle) {
+                            left.appendChild(subtitle);
+                        }
+
+                        const right = document.createElement('div');
+                        right.className = 'flex items-center gap-2 shrink-0';
+
+                        if (item.badge) {
+                            const badge = document.createElement('span');
+                            const tone = BADGE_CLASSES[item.badge_tone] || BADGE_CLASSES.slate;
+                            badge.className = `px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${tone}`;
+                            badge.textContent = item.badge;
+                            right.appendChild(badge);
+                        }
+
+                        link.appendChild(left);
+                        link.appendChild(right);
+                        section.appendChild(link);
+                        flatLinks.push(link);
+                        totalCount++;
+                    });
+
+                    resultsEl.appendChild(section);
+                });
+
+                if (statusEl) {
+                    statusEl.textContent = `${totalCount} ${totalCount === 1 ? 'result' : 'results'}`;
+                }
+                if (flatLinks.length > 0) {
+                    setActiveIndex(0);
+                }
+            }
+
+            function setActiveIndex(idx) {
+                flatLinks.forEach((el, i) => {
+                    const isSelected = i === idx;
+                    el.classList.toggle('bg-emerald-50', isSelected);
+                    el.classList.toggle('ring-1', isSelected);
+                    el.classList.toggle('ring-emerald-300', isSelected);
+                    el.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+                    if (isSelected) {
+                        el.scrollIntoView({ block: 'nearest' });
+                    }
+                });
+                activeIndex = idx;
+            }
+
+            async function performSearch(query) {
+                if (activeController) {
+                    activeController.abort();
+                }
+                activeController = new AbortController();
+                if (statusEl) statusEl.textContent = 'Searching...';
+
+                try {
+                    const url = `${searchEndpoint}?q=${encodeURIComponent(query)}`;
+                    const res = await fetch(url, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: activeController.signal,
+                    });
+                    if (!res.ok) {
+                        throw new Error('Search failed');
+                    }
+                    const data = await res.json();
+                    renderGroups(data.groups || [], query);
+                } catch (err) {
+                    if (err && err.name === 'AbortError') {
+                        return;
+                    }
+                    if (statusEl) statusEl.textContent = 'Error loading results';
+                }
+            }
+
+            window.openGlobalSearchModal = function() {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                setTimeout(() => {
+                    input.focus();
+                    input.select();
+                }, 10);
+                performSearch(input.value.trim());
+            };
+
+            window.closeGlobalSearchModal = function() {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            };
+
+            input.addEventListener('input', function() {
+                const q = input.value.trim();
+                clearTimeout(debounceTimer);
+                debounceTimer = setTimeout(() => performSearch(q), 160);
+            });
+
+            input.addEventListener('keydown', function(e) {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (flatLinks.length > 0) {
+                        setActiveIndex((activeIndex + 1) % flatLinks.length);
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (flatLinks.length > 0) {
+                        setActiveIndex((activeIndex - 1 + flatLinks.length) % flatLinks.length);
+                    }
+                } else if (e.key === 'Enter' && activeIndex >= 0 && flatLinks[activeIndex]) {
+                    e.preventDefault();
+                    window.location.href = flatLinks[activeIndex].href;
+                }
+            });
+
+            modal.addEventListener('click', function(e) {
+                if (e.target === modal) {
+                    window.closeGlobalSearchModal();
+                }
+            });
+
+            document.addEventListener('keydown', function(e) {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                    e.preventDefault();
+                    if (modal.classList.contains('hidden')) {
+                        window.openGlobalSearchModal();
+                    } else {
+                        window.closeGlobalSearchModal();
+                    }
+                } else if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+                    window.closeGlobalSearchModal();
                 }
             });
         })();

@@ -1,10 +1,10 @@
 <?php
-//ReportingPeriodController.php
+
+// ReportingPeriodController.php
+
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Mail\WorkflowAlertMail;
-use App\Mail\WorkflowNotifier;
 use App\Models\AuditLog;
 use App\Models\ReportingPeriod;
 use App\Models\User;
@@ -20,6 +20,8 @@ class ReportingPeriodController extends Controller
     public function index(Request $request)
     {
         $this->authorizeAccess();
+
+        ReportingPeriod::syncWindowStatuses();
 
         $query = ReportingPeriod::withCount('monthlyReports')
             ->orderByDesc('year')
@@ -81,6 +83,22 @@ class ReportingPeriodController extends Controller
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        if ($validated['status'] === 'open') {
+            $start = Carbon::parse($validated['window_start']);
+            $end = Carbon::parse($validated['window_end']);
+            $now = now();
+            if ($end->lt($now)) {
+                return back()->withInput()->withErrors([
+                    'window_end' => 'Cannot set status to Open when Window End is already in the past. Adjust Window End or set status to Closed.',
+                ]);
+            }
+            if ($start->gt($now)) {
+                return back()->withInput()->withErrors([
+                    'window_start' => 'Cannot set status to Open before Window Start has begun. Use Upcoming for future schedules or set Window Start to now or earlier.',
+                ]);
+            }
+        }
+
         $isActive = $request->boolean('is_active');
 
         // Only one reporting period can be active at any given time
@@ -140,6 +158,22 @@ class ReportingPeriodController extends Controller
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        if ($validated['status'] === 'open') {
+            $start = Carbon::parse($validated['window_start']);
+            $end = Carbon::parse($validated['window_end']);
+            $now = now();
+            if ($end->lt($now)) {
+                return back()->withInput()->withErrors([
+                    'window_end' => 'Cannot set status to Open when Window End is already in the past. Adjust Window End or set status to Closed.',
+                ]);
+            }
+            if ($start->gt($now)) {
+                return back()->withInput()->withErrors([
+                    'window_start' => 'Cannot set status to Open before Window Start has begun. Use Upcoming for future schedules or set Window Start to now or earlier.',
+                ]);
+            }
+        }
+
         $isActive = $request->boolean('is_active');
 
         if ($isActive && ! $reportingPeriod->is_active) {
@@ -186,6 +220,16 @@ class ReportingPeriodController extends Controller
             ]);
             $message = "Reporting cycle '{$reportingPeriod->name}' was deactivated and locked.";
         } else {
+            $now = now();
+            if ($reportingPeriod->window_end && $now->gt($reportingPeriod->window_end)) {
+                return redirect()->route('admin.reporting-periods.index')
+                    ->withErrors(['error' => "Cannot open '{$reportingPeriod->name}' because its deadline ({$reportingPeriod->window_end->format('M d, Y g:i A')}) has already passed. Edit the window dates first."]);
+            }
+            if ($reportingPeriod->window_start && $now->lt($reportingPeriod->window_start)) {
+                return redirect()->route('admin.reporting-periods.index')
+                    ->withErrors(['error' => "Cannot open '{$reportingPeriod->name}' before its scheduled start ({$reportingPeriod->window_start->format('M d, Y g:i A')}). Edit Window Start to open immediately."]);
+            }
+
             ReportingPeriod::where('id', '!=', $reportingPeriod->id)
                 ->where('is_active', true)
                 ->update(['is_active' => false]);
@@ -211,8 +255,11 @@ class ReportingPeriodController extends Controller
     {
         $this->authorizeAccess();
 
-        if ($reportingPeriod->status !== 'open') {
-            return back()->withErrors(['error' => 'Only an open reporting period can send submission reminders to divisions.']);
+        ReportingPeriod::syncWindowStatuses();
+        $reportingPeriod->refresh();
+
+        if (! $reportingPeriod->isCurrentlyOpen()) {
+            return back()->withErrors(['error' => 'Only an open reporting period within its active submission window can send reminders to divisions.']);
         }
 
         $sentCount = $this->broadcastPeriodNotification($reportingPeriod, isReminder: true);
@@ -253,51 +300,7 @@ class ReportingPeriodController extends Controller
 
     private function broadcastPeriodNotification(ReportingPeriod $period, bool $isReminder): int
     {
-        $recipients = WorkflowNotifier::allDivisionHeadsAndEncodersEmails();
-        if (empty($recipients)) {
-            return 0;
-        }
-
-        $monthName = Carbon::create()->month((int) $period->month)->format('F');
-        $startLabel = $period->window_start ? $period->window_start->format('M d, Y g:i A') : 'Immediate';
-        $endLabel = $period->window_end ? $period->window_end->format('M d, Y g:i A') : 'Until Closed';
-
-        $details = [
-            'Reporting Cycle' => $period->name,
-            'Period Covered' => "{$monthName} {$period->year}",
-            'Submission Window' => "{$startLabel} to {$endLabel}",
-        ];
-        if (! empty($period->remarks)) {
-            $details['PMO Advisory'] = trim((string) $period->remarks);
-        }
-
-        $subject = $isReminder
-            ? "[BPI-IPMS Reminder] {$period->name} — Monthly Accomplishment Submission Due ({$monthName} {$period->year})"
-            : "[BPI-IPMS Notice] {$period->name} Is Now Open for Monthly Reporting ({$monthName} {$period->year})";
-
-        $heading = $isReminder
-            ? "Reminder: {$monthName} {$period->year} Monthly Accomplishment Submission"
-            : "{$period->name} Now Open for Monthly Reporting";
-
-        $intro = $isReminder
-            ? "This is a reminder from PMO to encode, review, and submit your Operating Unit's {$monthName} {$period->year} Monthly Physical Accomplishment Report (including Root Cause Analysis for items below 100% and Means of Verification) before the submission deadline."
-            : "PMO has opened the {$period->name} ({$monthName} {$period->year}) reporting window. Division Encoders may now encode monthly accomplishments and Division Chiefs may endorse submissions to PMO.";
-
-        WorkflowNotifier::send(
-            $recipients,
-            new WorkflowAlertMail(
-                subjectLine: $subject,
-                heading: $heading,
-                intro: $intro,
-                details: $details,
-                closingText: 'Please ensure your division submission is finalized and endorsed to PMO prior to window cutoff.',
-                actionLabel: 'Open Monthly Accomplishment Sheet',
-                actionUrl: route('monthly-reports.index', ['year' => $period->year, 'month' => $period->month]),
-                eventKey: $isReminder ? 'reporting_period.reminder' : 'reporting_period.opened'
-            )
-        );
-
-        return count($recipients);
+        return ReportingPeriod::broadcastScheduleNotification($period, $isReminder);
     }
 
     private function authorizeAccess(): void

@@ -27,15 +27,32 @@
                     <span class="px-2 py-0.5 rounded-full text-[9.5px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200/70 uppercase tracking-wider">
                         🏛️ FY {{ $selectedYear }} BED-2 Submission
                     </span>
+                    @if ($selectedFundSource)
+                        <span class="px-2 py-0.5 rounded-full text-[9.5px] font-black bg-indigo-100 text-indigo-800 border border-indigo-200/80 uppercase tracking-wider">
+                            [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}
+                        </span>
+                    @endif
                     @if ($activeCycle)
                         <span class="text-[11px] font-semibold text-slate-500">
                             &bull; {{ $activeCycle->name }}
                         </span>
                     @endif
                 </div>
-                <h2 class="text-xl font-black text-slate-900 tracking-tight mt-1.5">
-                    FY {{ $selectedYear }} BED-2 Physical Target Plan &mdash; {{ $operatingUnit?->name ?? 'Operating Unit' }}
-                </h2>
+                <div class="flex flex-wrap items-center gap-3 mt-1.5">
+                    <h2 class="text-xl font-black text-slate-900 tracking-tight">
+                        FY {{ $selectedYear }} BED-2 Physical Target Plan &mdash; {{ $operatingUnit?->name ?? 'Operating Unit' }}
+                    </h2>
+                    @if (isset($fundSourcesForYear) && $fundSourcesForYear->count() > 1)
+                        <select onchange="window.location.href = '{{ route('head.reviews.show', ['year' => $selectedYear, 'status' => $statusTab]) }}&fund_source_id=' + this.value"
+                            class="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 text-indigo-900 font-bold text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            @foreach ($fundSourcesForYear as $fsOption)
+                                <option value="{{ $fsOption->id }}" {{ (int) $selectedFundSourceId === (int) $fsOption->id ? 'selected' : '' }}>
+                                    [{{ $fsOption->code }}] {{ $fsOption->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    @endif
+                </div>
                 <p class="text-[11px] text-slate-500 mt-0.5">
                     Review all indicators and monthly/quarterly allocations in this submission before endorsing to PMO or returning for revision.
                 </p>
@@ -43,7 +60,7 @@
 
             <div class="flex flex-wrap items-center gap-2 shrink-0">
                 @if ($operatingUnit)
-                    <a href="{{ route('bed2-plans.export.print', ['year' => $selectedYear, 'operating_unit_id' => $operatingUnit->id]) }}"
+                    <a href="{{ route('bed2-plans.export.print', array_filter(['year' => $selectedYear, 'operating_unit_id' => $operatingUnit->id, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
                         target="_blank"
                         class="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5"
                         title="Print Official DBM BED Form No. 2">
@@ -90,6 +107,9 @@
                         data-confirm-tone="emerald">
                         @csrf
                         <input type="hidden" name="year" value="{{ $selectedYear }}">
+                        @if (! empty($selectedFundSourceId))
+                            <input type="hidden" name="fund_source_id" value="{{ $selectedFundSourceId }}">
+                        @endif
                         @if ($operatingUnit)
                             <input type="hidden" name="operating_unit_id" value="{{ $operatingUnit->id }}">
                         @endif
@@ -652,6 +672,9 @@
             <form action="{{ route('bed2-plans.batch-return') }}" method="POST">
                 @csrf
                 <input type="hidden" name="year" value="{{ $selectedYear }}">
+                @if (! empty($selectedFundSourceId))
+                    <input type="hidden" name="fund_source_id" value="{{ $selectedFundSourceId }}">
+                @endif
                 @if ($operatingUnit)
                     <input type="hidden" name="operating_unit_id" value="{{ $operatingUnit->id }}">
                 @endif
@@ -849,6 +872,7 @@
                     body: JSON.stringify({
                         comment: text,
                         operating_unit_id: {{ $operatingUnit?->id ?? 'null' }},
+                        fund_source_id: {{ $selectedFundSourceId ?? 'null' }},
                     }),
                 });
                 const data = await res.json();
@@ -889,6 +913,7 @@
                     },
                     body: JSON.stringify({
                         operating_unit_id: {{ $operatingUnit?->id ?? 'null' }},
+                        fund_source_id: {{ $selectedFundSourceId ?? 'null' }},
                     }),
                 });
                 const data = await res.json();

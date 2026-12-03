@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
 use App\Models\Bed2PlanComment;
+use App\Models\FundSource;
 use App\Models\PAP;
 use App\Models\ReportingPeriod;
 use App\Models\User;
@@ -32,7 +33,7 @@ class ReviewController extends Controller
         $statusTab = $request->input('status', 'submitted_to_head');
         $selectedYear = $request->filled('year') ? (int) $request->input('year') : null;
 
-        $baseQuery = Bed2Plan::with(['submittedBy', 'headApprovedBy', 'pmoApprovedBy', 'comments'])
+        $baseQuery = Bed2Plan::with(['fundSource', 'submittedBy', 'headApprovedBy', 'pmoApprovedBy', 'comments'])
             ->where('status', '!=', 'draft');
 
         if ($operatingUnit) {
@@ -60,20 +61,27 @@ class ReviewController extends Controller
         /** @var Collection<int, Bed2Plan> $matchingPlans */
         $matchingPlans = $query->orderByDesc('year')->orderByDesc('updated_at')->get();
 
-        $overallCommentsByYear = $operatingUnit
-            ? Bed2DraftComment::where('operating_unit_id', $operatingUnit->id)->get()->keyBy('year')
+        $overallCommentsByGroup = $operatingUnit
+            ? Bed2DraftComment::where('operating_unit_id', $operatingUnit->id)
+                ->get()
+                ->keyBy(fn (Bed2DraftComment $comment): string => "{$comment->year}:".($comment->fund_source_id ?? FundSource::defaultId()))
             : collect();
 
-        // Group indicators into one clickable BED-2 document submission per Fiscal Year
+        // Group indicators into one clickable BED-2 document submission per Fiscal Year + Funding Source
         $submissions = $matchingPlans
-            ->groupBy('year')
-            ->map(function (Collection $group, int|string $year) use ($statusTab, $overallCommentsByYear): object {
+            ->groupBy(fn (Bed2Plan $plan): string => "{$plan->year}:".($plan->fund_source_id ?? FundSource::defaultId()))
+            ->map(function (Collection $group, string $groupKey) use ($statusTab, $overallCommentsByGroup): object {
                 $latestItem = $group->sortByDesc('updated_at')->first();
+                $planYear = (int) ($latestItem?->year ?? date('Y'));
+                $fundSource = $latestItem?->fundSource;
+                $fundSourceId = $latestItem?->fund_source_id ?? FundSource::defaultId();
+                $fundCode = $fundSource?->code ?? FundSource::DEFAULT_CODE;
+                $fundName = $fundSource?->name ?? 'Regular / GAA';
                 $pendingCount = $group->where('status', 'submitted_to_head')->count();
                 $endorsedCount = $group->where('status', 'head_approved')->count();
                 $approvedCount = $group->where('status', 'approved')->count();
                 $returnedCount = $group->where('status', 'returned')->count();
-                $hasOverallComment = $overallCommentsByYear->has((int) $year);
+                $hasOverallComment = $overallCommentsByGroup->has($groupKey);
 
                 $summaryStatus = match (true) {
                     $statusTab === 'submitted_to_head' || $pendingCount > 0 => 'submitted_to_head',
@@ -92,8 +100,11 @@ class ReviewController extends Controller
                 };
 
                 return (object) [
-                    'year' => (int) $year,
-                    'title' => "FY {$year} BED-2 Physical Target Plan",
+                    'year' => $planYear,
+                    'fund_source_id' => (int) $fundSourceId,
+                    'fund_source_code' => $fundCode,
+                    'fund_source_name' => $fundName,
+                    'title' => "FY {$planYear} BED-2 Physical Target Plan",
                     'indicator_count' => $group->count(),
                     'pap_count' => $group->pluck('pap_id')->filter()->unique()->count(),
                     'total_annual_target' => (float) $group->sum('annual_target'),
@@ -137,12 +148,36 @@ class ReviewController extends Controller
         $selectedYear = $year;
         $statusTab = $request->input('status', 'submitted_to_head');
 
-        $baseQuery = Bed2Plan::with(['pap', 'performanceIndicator', 'submittedBy', 'headApprovedBy', 'comments.user'])
+        $yearUnitPlansQuery = Bed2Plan::with(['fundSource', 'pap', 'performanceIndicator', 'submittedBy', 'headApprovedBy', 'comments.user'])
             ->where('year', $selectedYear);
 
         if ($operatingUnit) {
-            $baseQuery->where('operating_unit_id', $operatingUnit->id);
+            $yearUnitPlansQuery->where('operating_unit_id', $operatingUnit->id);
         }
+
+        $fundSourceIdsForYear = (clone $yearUnitPlansQuery)
+            ->select('fund_source_id')
+            ->distinct()
+            ->pluck('fund_source_id')
+            ->filter()
+            ->values();
+        $fundSourcesForYear = FundSource::whereIn('id', $fundSourceIdsForYear)
+            ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+            ->orderBy('code')
+            ->get();
+
+        $requestedFundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+        if ($requestedFundSourceId) {
+            $selectedFundSourceId = $requestedFundSourceId;
+        } else {
+            $pendingFundSourceId = (clone $yearUnitPlansQuery)
+                ->where('status', $statusTab)
+                ->value('fund_source_id');
+            $selectedFundSourceId = (int) ($pendingFundSourceId ?: ($fundSourcesForYear->first()?->id ?? FundSource::defaultId()));
+        }
+        $selectedFundSource = FundSource::find($selectedFundSourceId);
+
+        $baseQuery = (clone $yearUnitPlansQuery)->where('fund_source_id', $selectedFundSourceId);
 
         $metrics = [
             'pending' => Bed2Plan::countWholeSubmissions($baseQuery, 'submitted_to_head'),
@@ -173,6 +208,7 @@ class ReviewController extends Controller
             ? Bed2DraftComment::with('user')
                 ->where('operating_unit_id', $operatingUnit->id)
                 ->where('year', $selectedYear)
+                ->where('fund_source_id', $selectedFundSourceId)
                 ->first()
             : null;
 
@@ -194,6 +230,9 @@ class ReviewController extends Controller
             'operatingUnit',
             'activeCycle',
             'selectedYear',
+            'fundSourcesForYear',
+            'selectedFundSourceId',
+            'selectedFundSource',
             'statusTab',
             'metrics',
             'plans',
@@ -277,12 +316,15 @@ class ReviewController extends Controller
         $validated = $request->validate([
             'comment' => ['required', 'string', 'max:2000'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
         ]);
 
         $ouId = $this->resolveAuthorizedUnitId($request->input('operating_unit_id'));
         if (! $ouId) {
             return response()->json(['success' => false, 'message' => 'Operating unit is required.'], 422);
         }
+
+        $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
 
         /** @var User $user */
         $user = Auth::user();
@@ -291,6 +333,7 @@ class ReviewController extends Controller
             [
                 'operating_unit_id' => $ouId,
                 'year' => $year,
+                'fund_source_id' => $fundSourceId,
             ],
             [
                 'user_id' => $user->id,
@@ -305,6 +348,7 @@ class ReviewController extends Controller
                 'id' => $overallComment->id,
                 'operating_unit_id' => $overallComment->operating_unit_id,
                 'year' => $overallComment->year,
+                'fund_source_id' => $overallComment->fund_source_id,
                 'comment' => $overallComment->comment,
                 'author' => $overallComment->user?->name ?? 'Division Chief',
                 'updated_at' => $overallComment->updated_at?->format('M d, Y g:i A'),
@@ -322,12 +366,16 @@ class ReviewController extends Controller
             return response()->json(['success' => false, 'message' => 'Operating unit is required.'], 422);
         }
 
+        $fundSourceId = FundSource::resolveId($request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null);
+
         Bed2DraftComment::where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->delete();
 
         Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
             ->where('remarks', 'like', 'Returned by Division Chief:%')
             ->update(['remarks' => null]);
 
@@ -361,6 +409,8 @@ class ReviewController extends Controller
 
     private function resolveActiveCycle(): ?ReportingPeriod
     {
+        ReportingPeriod::syncWindowStatuses();
+
         return ReportingPeriod::where('is_active', true)
             ->orWhere('status', 'open')
             ->orderByDesc('is_active')

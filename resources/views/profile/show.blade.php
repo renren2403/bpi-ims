@@ -167,7 +167,7 @@
         <div class="bg-white p-7 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
             <div>
                 <h3 class="text-base font-extrabold text-slate-900">Change Account Password</h3>
-                <p class="text-xs text-slate-400 mt-0.5">Ensure your password is at least 8 characters long to maintain security compliance.</p>
+                <p class="text-xs text-slate-400 mt-0.5">Ensure your password is at least 8 characters long. A security notification email will be sent to <span class="font-semibold text-slate-600">{{ $user->email }}</span> whenever your password changes.</p>
             </div>
 
             <form method="POST" action="{{ route('profile.password') }}" class="space-y-4 max-w-md text-xs">
