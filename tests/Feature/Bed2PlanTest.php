@@ -1127,8 +1127,10 @@ class Bed2PlanTest extends TestCase
             ->assertOk()
             ->assertSee('Continuous / Maintained Target');
 
-        // Also test creating a recurring / maintained row through batch worksheet storage
-        $batchRes = $this->actingAs($encoder)->post(route('bed2-plans.store'), [
+        // Also test creating a recurring / maintained row through batch worksheet storage on a separate draft unit
+        $batchUnit = OperatingUnit::factory()->create();
+        $batchEncoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $batchUnit->id]);
+        $batchRes = $this->actingAs($batchEncoder)->post(route('bed2-plans.store'), [
             'year' => 2026,
             'plans' => [
                 [
@@ -1154,12 +1156,12 @@ class Bed2PlanTest extends TestCase
         $this->assertEquals(1.0, (float) $maintainedPlan->q3_target);
         $this->assertEquals(1.0, (float) $maintainedPlan->q4_target);
 
-        $this->actingAs($encoder)
+        $this->actingAs($batchEncoder)
             ->get(route('bed2-plans.create', ['year' => 2026]))
             ->assertOk()
             ->assertSee('distributeMaintained', false);
 
-        $this->actingAs($encoder)
+        $this->actingAs($batchEncoder)
             ->get(route('bed2-plans.index', ['year' => 2026]))
             ->assertOk()
             ->assertSee('Recurring');

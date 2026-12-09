@@ -134,7 +134,7 @@
                     <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $underReviewBedCount }} <span
                             class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span class="text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-lg">{{ $submittedToHeadCount > 0 ? '1 Chief' : '0 Chief' }} / {{ $endorsedToPmoCount > 0 ? '1 PMO' : '0 PMO' }}</span>
+                        <span class="text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded-lg">{{ $submittedToHeadBedCount ?? ($submittedToHeadCount > 0 ? 1 : 0) }} Chief / {{ $endorsedToPmoBedCount ?? ($endorsedToPmoCount > 0 ? 1 : 0) }} PMO</span>
                         <span class="text-slate-400 font-medium">Locked</span>
                     </div>
                 </div>
@@ -166,46 +166,76 @@
             @php
                 $encMonthLabel = $activeCycle?->name ?? (\Carbon\Carbon::create()->month($currentMonthNumber)->format('F') . " {$currentYear}");
                 $encPeriodOpen = $activeCycle && $activeCycle->isCurrentlyOpen();
-                $encReportStatus = $currentMonthlyReport?->status ?? 'draft';
+                $monthlyFundEntries = collect($approvedFundSourcesForMonthly ?? []);
+                $firstMonthlyEntry = $monthlyFundEntries->first();
+                $primaryMonthlyFsId = $firstMonthlyEntry['fund_source']->id ?? $currentMonthlyReport?->fund_source_id;
+                $encReportStatus = $firstMonthlyEntry['status'] ?? ($currentMonthlyReport?->status ?? 'draft');
             @endphp
-            <div class="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl {{ $encPeriodOpen ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }} flex items-center justify-center shrink-0">
-                        📊
-                    </div>
-                    <div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <h4 class="font-extrabold text-sm text-slate-900">Monthly Physical Accomplishment ({{ $encMonthLabel }})</h4>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase {{ $encPeriodOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600' }}">
-                                {{ $encPeriodOpen ? 'Window Open' : 'Window Closed' }}
-                            </span>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-blue-50 text-blue-800 border border-blue-200/70">
-                                Report: {{ str_replace('_', ' ', $encReportStatus) }}
-                            </span>
+            <div class="rounded-2xl bg-white border border-slate-200/80 shadow-2xs overflow-hidden">
+                <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl {{ $encPeriodOpen ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }} flex items-center justify-center shrink-0">
+                            📊
                         </div>
-                        <p class="text-xs text-slate-500 mt-0.5">
-                            @if ($encReportStatus === 'returned' && $currentMonthlyReport?->remarks)
-                                Revision requested: {{ $currentMonthlyReport->remarks }}
-                            @elseif ($encPeriodOpen)
-                                Your FY {{ $currentYear }} BED-2 baseline is approved. Encode actual monthly outputs and Root Cause Analysis if below 100%.
-                            @else
-                                Reporting period is currently closed. Request an unlock if late revisions are needed.
-                            @endif
-                        </p>
+                        <div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h4 class="font-extrabold text-sm text-slate-900">Monthly Physical Accomplishment ({{ $encMonthLabel }})</h4>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase {{ $encPeriodOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600' }}">
+                                    {{ $encPeriodOpen ? 'Window Open' : 'Window Closed' }}
+                                </span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-blue-50 text-blue-800 border border-blue-200/70">
+                                    Report: {{ str_replace('_', ' ', $encReportStatus) }}
+                                </span>
+                            </div>
+                            <p class="text-xs text-slate-500 mt-0.5">
+                                @if ($encReportStatus === 'returned' && ($firstMonthlyEntry['report']?->remarks ?? $currentMonthlyReport?->remarks))
+                                    Revision requested: {{ $firstMonthlyEntry['report']?->remarks ?? $currentMonthlyReport?->remarks }}
+                                @elseif ($encPeriodOpen)
+                                    Your FY {{ $currentYear }} BED-2 baseline is approved. Encode actual monthly outputs and Root Cause Analysis if below 100%.
+                                @else
+                                    Reporting period is currently closed. Request an unlock if late revisions are needed.
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        @if (! $encPeriodOpen)
+                            <a href="{{ route('unlock-requests.index', array_filter(['year' => $currentYear, 'month' => $currentMonthNumber, 'fund_source_id' => $primaryMonthlyFsId])) }}"
+                                class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition whitespace-nowrap">
+                                Request Unlock
+                            </a>
+                        @endif
+                        <a href="{{ route('monthly-reports.index', array_filter(['year' => $currentYear, 'month' => $currentMonthNumber, 'fund_source_id' => $primaryMonthlyFsId])) }}"
+                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition whitespace-nowrap">
+                            Open Monthly Sheet &rarr;
+                        </a>
                     </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    @if (! $encPeriodOpen)
-                        <a href="{{ route('unlock-requests.index', ['year' => $currentYear, 'month' => $currentMonthNumber]) }}"
-                            class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition whitespace-nowrap">
-                            Request Unlock
-                        </a>
-                    @endif
-                    <a href="{{ route('monthly-reports.index', ['year' => $currentYear, 'month' => $currentMonthNumber]) }}"
-                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition whitespace-nowrap">
-                        Open Monthly Sheet &rarr;
-                    </a>
-                </div>
+                @if ($monthlyFundEntries->isNotEmpty())
+                    <div class="px-4 py-2.5 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-2">
+                        <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Monthly Status by Fund Source:</span>
+                        @foreach ($monthlyFundEntries as $entry)
+                            @php
+                                $mFs = $entry['fund_source'];
+                                $mStatus = $entry['status'];
+                                $mBadgeCls = match ($mStatus) {
+                                    'evaluated' => 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                                    'head_approved' => 'bg-indigo-100 text-indigo-800 border-indigo-200',
+                                    'submitted' => 'bg-amber-100 text-amber-800 border-amber-200',
+                                    'returned' => 'bg-rose-100 text-rose-800 border-rose-200',
+                                    default => 'bg-slate-100 text-slate-600 border-slate-200',
+                                };
+                            @endphp
+                            <a href="{{ route('monthly-reports.index', ['year' => $currentYear, 'month' => $currentMonthNumber, 'fund_source_id' => $mFs->id]) }}"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 text-[11px] shadow-2xs transition">
+                                <span class="font-black text-indigo-800">{{ $mFs->code }}</span>
+                                <span class="px-1.5 py-0.2 rounded-full text-[9.5px] font-extrabold border {{ $mBadgeCls }}">
+                                    {{ ucfirst(str_replace('_', ' ', $mStatus)) }}
+                                </span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         @endif
 
@@ -220,7 +250,8 @@
                 </div>
                 <div class="flex-1">
                     @if ($returnedCount > 0)
-                        <h4 class="font-extrabold text-sm text-rose-900">1 BED-2 Returned for Revision</h4>
+                        @php $returnedFundCount = max(1, $returnedPlans->pluck('fund_source_id')->unique()->count()); @endphp
+                        <h4 class="font-extrabold text-sm text-rose-900">{{ $returnedFundCount }} BED-2 Returned for Revision</h4>
                         <p class="text-xs text-rose-700 mt-0.5">Please open your BED-2 draft to review the Division Chief's remarks or cell comments, make the necessary corrections, and re-submit your FY {{ $currentYear }} BED-2 as one whole submission.</p>
                     @else
                         <h4 class="font-extrabold text-sm text-indigo-900">Division Chief Overall Comment on FY {{ $currentYear }} BED-2</h4>
@@ -260,8 +291,12 @@
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     @if ($myPlans->isNotEmpty())
+                        @php
+                            $submittableFundSubmissions = collect($encoderFundSubmissions ?? [])->filter(fn (array $sub): bool => ($sub['submittable_count'] ?? 0) > 0)->values();
+                            $singleSubmittableFsId = $submittableFundSubmissions->count() === 1 ? $submittableFundSubmissions->first()['fund_source_id'] : null;
+                        @endphp
                         @if ($submittableCount > 0)
-                            <a href="{{ route('bed2-plans.create', ['year' => $currentYear]) }}"
+                            <a href="{{ route('bed2-plans.create', array_filter(['year' => $currentYear, 'fund_source_id' => $singleSubmittableFsId])) }}"
                                 class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition flex items-center gap-1.5">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -271,6 +306,7 @@
                             </a>
                             @if ($operatingUnit)
                                 <form action="{{ route('bed2-plans.batch-submit-head') }}" method="POST"
+                                    class="inline-flex flex-wrap items-center gap-2"
                                     data-confirm="Submit your FY {{ $currentYear }} BED-2 to Division Chief for review?"
                                     data-confirm-title="Submit BED-2 to Division Chief"
                                     data-confirm-button="Submit BED-2"
@@ -278,6 +314,19 @@
                                     @csrf
                                     <input type="hidden" name="year" value="{{ $currentYear }}">
                                     <input type="hidden" name="operating_unit_id" value="{{ $operatingUnit->id }}">
+                                    @if ($submittableFundSubmissions->count() === 1)
+                                        <input type="hidden" name="fund_source_id" value="{{ $singleSubmittableFsId }}">
+                                    @elseif ($submittableFundSubmissions->count() > 1)
+                                        <select name="fund_source_id" aria-label="Funding Source to Submit"
+                                            class="px-2.5 py-2 rounded-xl border border-amber-300 bg-amber-50/70 text-amber-950 font-bold text-xs focus:outline-none focus:ring-2 focus:ring-amber-500">
+                                            @foreach ($submittableFundSubmissions as $subFs)
+                                                @php $subFsModel = $subFs['fund_source']; @endphp
+                                                <option value="{{ $subFs['fund_source_id'] }}">
+                                                    [{{ $subFsModel?->code ?? 'GAA' }}] {{ $subFsModel?->name ?? 'Regular / GAA' }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    @endif
                                     <button type="submit"
                                         class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-sm transition flex items-center gap-1.5">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -349,6 +398,8 @@
                 </div>
             @endif
         </div>
+
+        @include('dashboard.partials._division-charts')
 
     </div>
 @endsection

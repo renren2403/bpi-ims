@@ -1,5 +1,5 @@
 <?php
-
+#PAPController.php
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
@@ -95,7 +95,7 @@ class PAPController extends Controller
             AuditLog::record(
                 action: 'pap.created',
                 auditable: $pap,
-                newValues: $pap->only(['code', 'name', 'category', 'is_active']),
+                newValues: $pap->only(['code', 'name', 'category', 'description', 'is_active']),
                 request: $request
             );
         } catch (Throwable $e) {
@@ -178,6 +178,7 @@ class PAPController extends Controller
             AuditLog::record(
                 action: 'pap.status_toggled',
                 auditable: $pap,
+                oldValues: ['is_active' => ! $pap->is_active],
                 newValues: ['is_active' => $pap->is_active],
                 request: request()
             );

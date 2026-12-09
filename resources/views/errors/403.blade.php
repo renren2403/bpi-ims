@@ -5,10 +5,9 @@
 <head>
     <meta charset="UTF-8">
     <title>403 - Unauthorized Access</title>
-    <link rel="icon" type="image/png" href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <link rel="shortcut icon" type="image/png"
-        href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    @vite(['resources/css/app.css'])
 </head>
 
 <body class="bg-slate-50 flex items-center justify-center min-h-screen p-4 text-center">

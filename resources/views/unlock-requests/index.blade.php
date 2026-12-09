@@ -169,6 +169,18 @@
                                                 class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-xs transition">
                                                 Decline
                                             </button>
+                                        @elseif ($isPmoReviewer && $req->status === 'approved' && ! $isExpired)
+                                            <form method="POST" action="{{ route('unlock-requests.revoke', $req) }}" class="inline"
+                                                data-confirm="Revoke this active unlock override early? The division will immediately lose edit access on this closed period."
+                                                data-confirm-title="Revoke Unlock Override"
+                                                data-confirm-button="Revoke Now"
+                                                data-confirm-tone="rose">
+                                                @csrf
+                                                <button type="submit"
+                                                    class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-xs transition">
+                                                    Revoke Early
+                                                </button>
+                                            </form>
                                         @endif
                                     </div>
                                 </td>

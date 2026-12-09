@@ -6,42 +6,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Integrated Performance Monitoring System (BPI-IPMS) &bull; Bureau of Plant Industry</title>
-    <link rel="icon" type="image/png" href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <link rel="shortcut icon" type="image/png"
-        href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        dagreen: {
-                            50: '#f0fdf4',
-                            100: '#dcfce7',
-                            200: '#bbf7d0',
-                            700: '#15803d',
-                            800: '#166534',
-                            900: '#14532d',
-                            950: '#052e16',
-                        },
-                        govblue: {
-                            800: '#1e3a8a',
-                            900: '#0f2454',
-                            950: '#081430',
-                        }
-                    },
-                    fontFamily: {
-                        sans: ['Plus Jakarta Sans', 'Inter', 'Segoe UI', 'sans-serif'],
-                        serif: ['Georgia', 'Cambria', 'serif']
-                    }
-                }
-            }
-        }
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap"
-        rel="stylesheet">
+    <link rel="icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    @vite(['resources/css/app.css'])
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -89,7 +56,7 @@
             <div class="flex items-center gap-2.5">
 
                 <span class="font-extrabold text-white uppercase tracking-wider flex items-center gap-2">
-                    <img src="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png" alt="DA-BPI Logo"
+                    <img src="{{ asset('images/bpi-logo.png') }}" alt="DA-BPI Logo"
                         class="w-5 h-5 object-contain shrink-0">
                     <span>Bureau of Plant Industry</span>
                 </span>
@@ -115,7 +82,7 @@
                 <!-- Official BPI Seal -->
                 <div
                     class="w-20 h-20 rounded-full bg-white border-2 border-dagreen-800 p-1 flex items-center justify-center shrink-0 shadow-sm">
-                    <img src="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png"
+                    <img src="{{ asset('images/bpi-logo.png') }}"
                         alt="Bureau of Plant Industry Official Seal" class="w-full h-full object-contain">
                 </div>
                 <div class="border-l border-dagreen-200 pl-4 space-y-0.5">
@@ -588,13 +555,13 @@
             <div class="space-y-4">
                 <div class="flex items-center gap-3.5">
                     <!-- Official Republic Coat of Arms (Great Seal) -->
-                    <img src="https://upload.wikimedia.org/wikipedia/commons/8/84/Coat_of_arms_of_the_Philippines.svg"
+                    <img src="{{ asset('images/ph-coat-of-arms.svg') }}"
                         alt="Coat of Arms of the Philippines"
                         class="w-14 h-14 object-contain shrink-0 filter drop-shadow">
 
                     <div class="space-y-1">
                         <div class="flex items-center gap-2">
-                            <img src="https://upload.wikimedia.org/wikipedia/commons/9/99/Flag_of_the_Philippines.svg"
+                            <img src="{{ asset('images/ph-flag.svg') }}"
                                 alt="Flag of the Philippines"
                                 class="w-6 h-3.5 object-cover rounded-[2px] shadow-sm border border-white/20 shrink-0">
                             <p class="font-black text-white text-xs uppercase tracking-wider leading-snug">

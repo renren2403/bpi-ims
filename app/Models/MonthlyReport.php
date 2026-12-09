@@ -1,6 +1,5 @@
 <?php
-
-// MonthlyReport.php
+#MonthlyReport.php
 
 namespace App\Models;
 

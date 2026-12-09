@@ -1,10 +1,13 @@
 <?php
-
+#WorkflowNotifier.php
 namespace App\Mail;
 
 use App\Models\OperatingUnit;
 use App\Models\User;
+use App\Notifications\WorkflowDatabaseNotification;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 class WorkflowNotifier
@@ -130,7 +133,68 @@ class WorkflowNotifier
         }
 
         try {
+            $mail->afterCommit();
             Mail::to($clean)->send($mail);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        self::notifyInApp(
+            recipients: $clean,
+            eventKey: $mail->eventKey,
+            title: $mail->heading,
+            body: $mail->intro,
+            actionUrl: $mail->actionUrl,
+            actionLabel: $mail->actionLabel,
+        );
+    }
+
+    /**
+     * Persist an in-app database notification for active users matching the recipient emails.
+     *
+     * @param  array<int, string|null>  $recipients
+     */
+    public static function notifyInApp(
+        array $recipients,
+        string $eventKey,
+        string $title,
+        string $body,
+        string $actionUrl,
+        string $actionLabel = 'Open',
+        ?string $tone = null,
+    ): void {
+        $clean = self::normalizeEmails($recipients);
+        if (empty($clean)) {
+            return;
+        }
+
+        try {
+            if (! Schema::hasTable('notifications')) {
+                return;
+            }
+
+            $users = User::query()
+                ->whereIn('email', $clean)
+                ->where('is_active', true)
+                ->get();
+
+            if ($users->isEmpty()) {
+                return;
+            }
+
+            $resolvedTone = $tone ?? WorkflowDatabaseNotification::toneForEvent($eventKey);
+
+            Notification::send(
+                $users,
+                new WorkflowDatabaseNotification(
+                    eventKey: $eventKey,
+                    title: $title,
+                    body: $body,
+                    actionUrl: $actionUrl,
+                    actionLabel: $actionLabel,
+                    tone: $resolvedTone,
+                )
+            );
         } catch (Throwable $e) {
             report($e);
         }

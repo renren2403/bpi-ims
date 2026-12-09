@@ -146,4 +146,41 @@ class GlobalSearchTest extends TestCase
             ->assertOk()
             ->assertSee('[RICE] National Rice Allocation');
     }
+
+    public function test_global_search_indexes_bed2_amendments_and_role_gated_mancom_briefing(): void
+    {
+        $unit = OperatingUnit::factory()->create();
+        $encoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $unit->id]);
+        $head = $this->createUserWithRole('ou-head', ['operating_unit_id' => $unit->id]);
+        $evaluator = $this->createUserWithRole('evaluator');
+        $executive = $this->createUserWithRole('higher-up');
+        $admin = $this->createUserWithRole('admin');
+
+        foreach ([$encoder, $head, $evaluator, $executive, $admin] as $actor) {
+            $this->actingAs($actor)
+                ->getJson(route('global-search', ['q' => 'amendment']))
+                ->assertOk()
+                ->assertJsonFragment([
+                    'title' => 'BED-2 Baseline Amendments',
+                    'url' => route('bed2-plans.amendments.index'),
+                ]);
+        }
+
+        foreach ([$executive, $evaluator, $admin] as $privilegedActor) {
+            $this->actingAs($privilegedActor)
+                ->getJson(route('global-search', ['q' => 'mancom']))
+                ->assertOk()
+                ->assertJsonFragment([
+                    'title' => 'Printable ManCom Briefing',
+                    'url' => route('executive.briefing.print'),
+                ]);
+        }
+
+        foreach ([$encoder, $head] as $divisionActor) {
+            $res = $this->actingAs($divisionActor)
+                ->getJson(route('global-search', ['q' => 'mancom']))
+                ->assertOk();
+            $this->assertEmpty($res->json('groups'));
+        }
+    }
 }

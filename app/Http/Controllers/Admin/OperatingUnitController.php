@@ -1,15 +1,16 @@
 <?php
-
-// OperatingUnitController.php
+#OperatingUnitController.php
 
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\OperatingUnit;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class OperatingUnitController extends Controller
 {
@@ -78,7 +79,18 @@ class OperatingUnitController extends Controller
         $this->authorizeAccess();
 
         $validated = $this->validateOperatingUnit($request, true);
-        OperatingUnit::create($validated);
+        $unit = OperatingUnit::create($validated);
+
+        try {
+            AuditLog::record(
+                action: 'operating_unit.created',
+                auditable: $unit,
+                newValues: $this->snapshotOperatingUnit($unit),
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return redirect()->route('admin.operating-units.index')
             ->with('status', "Operating Unit '{$validated['name']}' has been successfully created!");
@@ -98,8 +110,22 @@ class OperatingUnitController extends Controller
     {
         $this->authorizeAccess();
 
+        $oldSnapshot = $this->snapshotOperatingUnit($operatingUnit);
         $validated = $this->validateOperatingUnit($request, false, $operatingUnit);
         $operatingUnit->update($validated);
+        $operatingUnit->refresh();
+
+        try {
+            AuditLog::record(
+                action: 'operating_unit.updated',
+                auditable: $operatingUnit,
+                oldValues: $oldSnapshot,
+                newValues: $this->snapshotOperatingUnit($operatingUnit),
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return redirect()->route('admin.operating-units.index')
             ->with('status', "Operating Unit '{$operatingUnit->name}' updated successfully!");
@@ -143,20 +169,33 @@ class OperatingUnitController extends Controller
         ]);
     }
 
-    public function toggleStatus(OperatingUnit $operatingUnit)
+    public function toggleStatus(Request $request, OperatingUnit $operatingUnit)
     {
         $this->authorizeAccess();
 
+        $oldActive = (bool) $operatingUnit->is_active;
         $operatingUnit->update([
-            'is_active' => ! $operatingUnit->is_active,
+            'is_active' => ! $oldActive,
         ]);
         $statusText = $operatingUnit->is_active ? 'activated' : 'deactivated';
+
+        try {
+            AuditLog::record(
+                action: 'operating_unit.status_toggled',
+                auditable: $operatingUnit,
+                oldValues: ['is_active' => $oldActive],
+                newValues: ['is_active' => (bool) $operatingUnit->is_active],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return redirect()->back()
             ->with('status', "Operating Unit '{$operatingUnit->name}' has been {$statusText}.");
     }
 
-    public function destroy(OperatingUnit $operatingUnit)
+    public function destroy(Request $request, OperatingUnit $operatingUnit)
     {
         $this->authorizeAccess();
 
@@ -165,11 +204,51 @@ class OperatingUnitController extends Controller
             return redirect()->back()
                 ->withErrors(['error' => "Cannot delete '{$operatingUnit->name}' because it has linked personnel accounts, monthly accomplishment reports, or BED-2 targets. Deactivate it instead."]);
         }
+
+        $oldSnapshot = $this->snapshotOperatingUnit($operatingUnit);
         $name = $operatingUnit->name;
         $operatingUnit->delete();
 
+        try {
+            AuditLog::record(
+                action: 'operating_unit.deleted',
+                auditable: $operatingUnit,
+                oldValues: $oldSnapshot,
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         return redirect()->route('admin.operating-units.index')
             ->with('status', "Operating Unit '{$name}' has been deleted.");
+    }
+
+    /**
+     * Capture key identity and leadership assignments for clean Before -> After diffs.
+     *
+     * @return array<string, mixed>
+     */
+    private function snapshotOperatingUnit(OperatingUnit $unit): array
+    {
+        $chiefName = $unit->division_chief_id
+            ? User::whereKey($unit->division_chief_id)->value('name')
+            : null;
+        $officerName = $unit->reporting_officer_id
+            ? User::whereKey($unit->reporting_officer_id)->value('name')
+            : null;
+
+        return [
+            'code' => $unit->code,
+            'name' => $unit->name,
+            'type' => $unit->type,
+            'description' => $unit->description,
+            'is_active' => (bool) $unit->is_active,
+            'division_chief_id' => $unit->division_chief_id,
+            'division_chief_name' => $chiefName,
+            'reporting_officer_id' => $unit->reporting_officer_id,
+            'reporting_officer_name' => $officerName,
+        ];
     }
 
     private function authorizeAccess(): void

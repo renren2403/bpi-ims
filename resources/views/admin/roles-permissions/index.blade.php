@@ -385,7 +385,6 @@
                 <button type="button" onclick="closeCreateRoleModal()"
                     class="text-slate-400 hover:text-slate-600 transition text-lg">&times;</button>
             </div>
-
             <form method="POST" action="{{ route('admin.roles-permissions.roles.store') }}" class="space-y-4 text-xs">
                 @csrf
 

@@ -1,5 +1,5 @@
 <?php
-
+#MonthlyReportController.php
 namespace App\Http\Controllers;
 
 use App\Mail\WorkflowAlertMail;
@@ -15,6 +15,8 @@ use App\Models\Permission;
 use App\Models\ReportingPeriod;
 use App\Models\UnlockRequest;
 use App\Models\User;
+use App\Services\Evidence\EvidencePackBuilder;
+use App\Services\Spreadsheet\Ims2026WorkbookExporter;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -59,6 +61,9 @@ class MonthlyReportController extends Controller
         }
 
         $isPmoOrExec = $this->canAccessAllUnitsForReports($currentUser);
+        $isHead = $this->hasReportPermission($currentUser, 'reports.head_endorse', ['admin', 'ou-head']);
+        $isPmoReviewer = $this->hasReportPermission($currentUser, 'reports.evaluate', ['admin', 'evaluator']);
+        $canReturnReport = $this->hasReportPermission($currentUser, 'reports.return', ['admin', 'evaluator', 'ou-head']);
 
         ReportingPeriod::syncWindowStatuses();
 
@@ -82,25 +87,64 @@ class MonthlyReportController extends Controller
             ->orderBy('code')
             ->get();
 
-        if ($isPmoOrExec) {
+        $coveredOuIds = $operatingUnits->pluck('id')->all();
+        $ouOrderMap = $operatingUnits->values()->mapWithKeys(fn (OperatingUnit $ou, int $idx): array => [(int) $ou->id => $idx]);
+        $pmoPendingQueue = collect();
+        $otherMonthPendingPmoCounts = collect();
+
+        if ($isPmoReviewer && ! empty($coveredOuIds)) {
+            $pmoPendingQueue = MonthlyReport::with(['operatingUnit', 'fundSource', 'submittedBy'])
+                ->whereIn('operating_unit_id', $coveredOuIds)
+                ->where('year', $year)
+                ->where('month', $month)
+                ->whereIn('status', ['head_approved', 'submitted'])
+                ->orderByRaw("CASE WHEN status = 'head_approved' THEN 0 ELSE 1 END")
+                ->orderBy('submitted_at')
+                ->orderBy('id')
+                ->get();
+
+            $otherMonthPendingPmoCounts = MonthlyReport::whereIn('operating_unit_id', $coveredOuIds)
+                ->where('year', $year)
+                ->where('month', '!=', $month)
+                ->where('status', 'head_approved')
+                ->selectRaw('month, COUNT(*) as total')
+                ->groupBy('month')
+                ->orderBy('month')
+                ->pluck('total', 'month');
+        }
+
+        $rawOuInput = $request->input('operating_unit_id');
+        $isAllOperatingUnits = $isPmoOrExec
+            && is_string($rawOuInput)
+            && strtolower(trim($rawOuInput)) === 'all';
+
+        if ($isAllOperatingUnits) {
+            $selectedOuId = null;
+            $selectedOu = null;
+            $ouQueryParam = 'all';
+        } elseif ($isPmoOrExec) {
             $requestedOuId = $request->filled('operating_unit_id') ? (int) $request->input('operating_unit_id') : null;
             if ($requestedOuId && $operatingUnits->contains('id', $requestedOuId)) {
                 $selectedOuId = $requestedOuId;
             } else {
-                $ouWithApproved = Bed2Plan::where('year', $year)
+                $pendingQueueOuId = $pmoPendingQueue->first()?->operating_unit_id;
+                $ouWithApproved = $pendingQueueOuId ?: Bed2Plan::where('year', $year)
                     ->where('status', 'approved')
+                    ->whereIn('operating_unit_id', $coveredOuIds)
                     ->value('operating_unit_id');
                 $selectedOuId = $ouWithApproved ?: $operatingUnits->first()?->id;
             }
+            $selectedOu = $selectedOuId ? OperatingUnit::find($selectedOuId) : null;
+            $ouQueryParam = $selectedOuId;
         } else {
             $selectedOuId = $currentUser->operating_unit_id;
+            $selectedOu = $selectedOuId ? OperatingUnit::find($selectedOuId) : null;
+            $ouQueryParam = null;
         }
 
-        $selectedOu = $selectedOuId ? OperatingUnit::find($selectedOuId) : null;
-
         FundSource::defaultId();
-        $approvedFundSourceIds = $selectedOuId
-            ? Bed2Plan::where('operating_unit_id', $selectedOuId)
+        $approvedFundSourceIds = ($isAllOperatingUnits && ! empty($coveredOuIds))
+            ? Bed2Plan::whereIn('operating_unit_id', $coveredOuIds)
                 ->where('year', $year)
                 ->where('status', 'approved')
                 ->select('fund_source_id')
@@ -108,7 +152,16 @@ class MonthlyReportController extends Controller
                 ->pluck('fund_source_id')
                 ->filter()
                 ->values()
-            : collect();
+            : ($selectedOuId
+                ? Bed2Plan::where('operating_unit_id', $selectedOuId)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->select('fund_source_id')
+                    ->distinct()
+                    ->pluck('fund_source_id')
+                    ->filter()
+                    ->values()
+                : collect());
 
         $fundSources = $approvedFundSourceIds->isNotEmpty()
             ? FundSource::whereIn('id', $approvedFundSourceIds)
@@ -120,11 +173,174 @@ class MonthlyReportController extends Controller
                 ->orderBy('code')
                 ->get();
 
-        $requestedFundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
-        $selectedFundSource = ($requestedFundSourceId && $fundSources->contains('id', $requestedFundSourceId))
-            ? $fundSources->firstWhere('id', $requestedFundSourceId)
-            : ($fundSources->first() ?? FundSource::find(FundSource::defaultId()));
-        $selectedFundSourceId = (int) ($selectedFundSource?->id ?? FundSource::defaultId());
+        $ouMonthReportsByFundSource = $selectedOuId
+            ? MonthlyReport::where('operating_unit_id', $selectedOuId)
+                ->where('year', $year)
+                ->where('month', $month)
+                ->get()
+                ->keyBy('fund_source_id')
+            : collect();
+
+        $approvedPlanCountsByFundSource = ($isAllOperatingUnits && ! empty($coveredOuIds))
+            ? Bed2Plan::whereIn('operating_unit_id', $coveredOuIds)
+                ->where('year', $year)
+                ->where('status', 'approved')
+                ->selectRaw('fund_source_id, COUNT(*) as total')
+                ->groupBy('fund_source_id')
+                ->pluck('total', 'fund_source_id')
+            : ($selectedOuId
+                ? Bed2Plan::where('operating_unit_id', $selectedOuId)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->selectRaw('fund_source_id, COUNT(*) as total')
+                    ->groupBy('fund_source_id')
+                    ->pluck('total', 'fund_source_id')
+                : collect());
+
+        $rawFundSourceInput = $request->input('fund_source_id');
+        $isConsolidatedFundSources = is_string($rawFundSourceInput)
+            && strtolower(trim($rawFundSourceInput)) === 'all';
+        $requestedFundSourceId = (! $isConsolidatedFundSources && $request->filled('fund_source_id'))
+            ? (int) $request->input('fund_source_id')
+            : null;
+        $fundSourceOrderMap = $fundSources
+            ->values()
+            ->mapWithKeys(fn (FundSource $fs, int $idx): array => [(int) $fs->id => $idx]);
+
+        if ($isConsolidatedFundSources) {
+            $selectedFundSource = null;
+            $selectedFundSourceId = null;
+            $fundSourceQueryParam = 'all';
+        } elseif ($requestedFundSourceId && $fundSources->contains('id', $requestedFundSourceId)) {
+            $selectedFundSource = $fundSources->firstWhere('id', $requestedFundSourceId);
+            $selectedFundSourceId = (int) ($selectedFundSource?->id ?? FundSource::defaultId());
+            $fundSourceQueryParam = $selectedFundSourceId;
+        } elseif (! $isAllOperatingUnits && $fundSources->count() > 1) {
+            $preferredFundSource = null;
+            if ($isPmoReviewer) {
+                $preferredFundSource = $fundSources->first(fn (FundSource $fs): bool => $ouMonthReportsByFundSource->get($fs->id)?->status === 'head_approved')
+                    ?? $fundSources->first(fn (FundSource $fs): bool => $ouMonthReportsByFundSource->get($fs->id)?->status === 'submitted');
+            } elseif ($isHead) {
+                $preferredFundSource = $fundSources->first(fn (FundSource $fs): bool => $ouMonthReportsByFundSource->get($fs->id)?->status === 'submitted');
+            } else {
+                $preferredFundSource = $fundSources->first(fn (FundSource $fs): bool => $ouMonthReportsByFundSource->get($fs->id)?->status === 'returned');
+            }
+            $selectedFundSource = $preferredFundSource ?? $fundSources->first() ?? FundSource::find(FundSource::defaultId());
+            $selectedFundSourceId = (int) ($selectedFundSource?->id ?? FundSource::defaultId());
+            $fundSourceQueryParam = $selectedFundSourceId;
+        } else {
+            $selectedFundSource = $fundSources->first() ?? FundSource::find(FundSource::defaultId());
+            $selectedFundSourceId = (int) ($selectedFundSource?->id ?? FundSource::defaultId());
+            $fundSourceQueryParam = $selectedFundSourceId;
+        }
+
+        if ($isAllOperatingUnits) {
+            $allOuIdsByFundSource = ! empty($coveredOuIds)
+                ? Bed2Plan::whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->select('fund_source_id', 'operating_unit_id')
+                    ->distinct()
+                    ->get()
+                    ->groupBy('fund_source_id')
+                    ->map(fn (Collection $rows): Collection => $rows->pluck('operating_unit_id')->unique()->values())
+                : collect();
+
+            $allMonthReportsByFs = ! empty($coveredOuIds)
+                ? MonthlyReport::whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->where('month', $month)
+                    ->get()
+                    ->groupBy('fund_source_id')
+                : collect();
+
+            $fundSourceStatusItems = $fundSources->map(function (FundSource $fs) use ($allOuIdsByFundSource, $allMonthReportsByFs, $approvedPlanCountsByFundSource): array {
+                $participatingOuIds = $allOuIdsByFundSource->get($fs->id, collect());
+                $participatingCount = $participatingOuIds->count();
+                $fsReports = $allMonthReportsByFs->get($fs->id, collect())->keyBy('operating_unit_id');
+
+                $validatedCount = $participatingOuIds->filter(fn (int $ouId): bool => $fsReports->get($ouId)?->status === 'evaluated')->count();
+                $statuses = $participatingOuIds->map(fn (int $ouId): string => $fsReports->get($ouId)?->status ?? 'not_started');
+
+                if ($participatingCount > 0 && $validatedCount >= $participatingCount) {
+                    $status = 'evaluated';
+                } elseif ($statuses->contains('returned')) {
+                    $status = 'returned';
+                } elseif ($statuses->contains('head_approved')) {
+                    $status = 'head_approved';
+                } elseif ($statuses->contains('submitted')) {
+                    $status = 'submitted';
+                } elseif ($statuses->contains('draft')) {
+                    $status = 'draft';
+                } else {
+                    $status = 'not_started';
+                }
+
+                [$dotClass, $badgeClass] = match ($status) {
+                    'evaluated' => ['bg-emerald-500', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                    'head_approved' => ['bg-indigo-500', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                    'submitted' => ['bg-amber-500', 'bg-amber-50 text-amber-800 border-amber-200'],
+                    'returned' => ['bg-rose-500', 'bg-rose-50 text-rose-700 border-rose-200'],
+                    'draft' => ['bg-sky-500', 'bg-sky-50 text-sky-700 border-sky-200'],
+                    default => ['bg-slate-400', 'bg-slate-100 text-slate-600 border-slate-200'],
+                };
+
+                return [
+                    'fund_source' => $fs,
+                    'report' => null,
+                    'status' => $status,
+                    'label' => $participatingCount > 0 ? "{$validatedCount}/{$participatingCount} OUs Validated" : 'No Baselines',
+                    'dot_class' => $dotClass,
+                    'badge_class' => $badgeClass,
+                    'plan_count' => (int) ($approvedPlanCountsByFundSource[$fs->id] ?? 0),
+                ];
+            })->values();
+        } else {
+            $fundSourceStatusItems = $fundSources->map(function (FundSource $fs) use ($ouMonthReportsByFundSource, $approvedPlanCountsByFundSource): array {
+                /** @var MonthlyReport|null $report */
+                $report = $ouMonthReportsByFundSource->get($fs->id);
+                $status = $report?->status ?? 'not_started';
+                [$label, $dotClass, $badgeClass] = match ($status) {
+                    'evaluated' => ['Validated', 'bg-emerald-500', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                    'head_approved' => ['For PMO', 'bg-indigo-500', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                    'submitted' => ['For Chief', 'bg-amber-500', 'bg-amber-50 text-amber-800 border-amber-200'],
+                    'returned' => ['Returned', 'bg-rose-500', 'bg-rose-50 text-rose-700 border-rose-200'],
+                    'draft' => ['Draft', 'bg-sky-500', 'bg-sky-50 text-sky-700 border-sky-200'],
+                    default => ['Not Started', 'bg-slate-400', 'bg-slate-100 text-slate-600 border-slate-200'],
+                };
+
+                return [
+                    'fund_source' => $fs,
+                    'report' => $report,
+                    'status' => $status,
+                    'label' => $label,
+                    'dot_class' => $dotClass,
+                    'badge_class' => $badgeClass,
+                    'plan_count' => (int) ($approvedPlanCountsByFundSource[$fs->id] ?? 0),
+                ];
+            })->values();
+        }
+
+        $fundSourceStatusSummary = [
+            'total' => $fundSourceStatusItems->count(),
+            'evaluated' => $fundSourceStatusItems->where('status', 'evaluated')->count(),
+            'pending_pmo' => $fundSourceStatusItems->where('status', 'head_approved')->count(),
+            'pending_head' => $fundSourceStatusItems->where('status', 'submitted')->count(),
+            'returned' => $fundSourceStatusItems->where('status', 'returned')->count(),
+        ];
+
+        $isAnyConsolidatedMode = $isAllOperatingUnits || $isConsolidatedFundSources;
+
+        $nextPendingPmoReport = $pmoPendingQueue->first(function (MonthlyReport $item) use ($selectedOuId, $selectedFundSourceId, $isAnyConsolidatedMode): bool {
+            if ($item->status !== 'head_approved') {
+                return false;
+            }
+            if ($isAnyConsolidatedMode) {
+                return true;
+            }
+
+            return (int) $item->operating_unit_id !== (int) $selectedOuId || (int) $item->fund_source_id !== (int) $selectedFundSourceId;
+        });
 
         $reportingPeriodsByMonth = ReportingPeriod::where('year', $year)
             ->get()
@@ -132,39 +348,207 @@ class MonthlyReportController extends Controller
         $reportingPeriod = $reportingPeriodsByMonth->get($month);
         $isPeriodOpen = $reportingPeriod !== null && $reportingPeriod->isCurrentlyOpen();
 
-        $approvedPlans = $selectedOuId
-            ? Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource'])
+        if ($isAllOperatingUnits) {
+            $approvedPlans = ! empty($coveredOuIds)
+                ? Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource'])
+                    ->whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->when(! $isConsolidatedFundSources, fn ($q) => $q->where('fund_source_id', $selectedFundSourceId))
+                    ->get()
+                    ->sortBy(function (Bed2Plan $plan) use ($isConsolidatedFundSources, $fundSourceOrderMap, $ouOrderMap): array {
+                        if ($isConsolidatedFundSources) {
+                            return [
+                                $fundSourceOrderMap->get((int) $plan->fund_source_id, 9999),
+                                $ouOrderMap->get((int) $plan->operating_unit_id, 9999),
+                                (int) $plan->pap_id,
+                                (int) $plan->id,
+                            ];
+                        }
+
+                        return [
+                            $ouOrderMap->get((int) $plan->operating_unit_id, 9999),
+                            (int) $plan->pap_id,
+                            (int) $plan->id,
+                        ];
+                    })
+                    ->values()
+                : collect();
+
+            $consolidatedReportsByKey = ! empty($coveredOuIds)
+                ? MonthlyReport::with(['operatingUnit', 'fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+                    ->whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->where('month', $month)
+                    ->when(! $isConsolidatedFundSources, fn ($q) => $q->where('fund_source_id', $selectedFundSourceId))
+                    ->get()
+                    ->keyBy(fn (MonthlyReport $report): string => "{$report->operating_unit_id}:{$report->fund_source_id}")
+                : collect();
+
+            $consolidatedReportsByFundSource = collect();
+            $monthlyReport = null;
+            $reportItemsByPlan = $consolidatedReportsByKey
+                ->flatMap(fn (MonthlyReport $report): Collection => $report->items)
+                ->keyBy('bed2_plan_id');
+        } elseif ($selectedOuId && $isConsolidatedFundSources) {
+            $approvedPlans = Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource'])
                 ->where('operating_unit_id', $selectedOuId)
                 ->where('year', $year)
-                ->where('fund_source_id', $selectedFundSourceId)
                 ->where('status', 'approved')
-                ->orderBy('pap_id')
-                ->orderBy('id')
                 ->get()
-            : collect();
+                ->sortBy(function (Bed2Plan $plan) use ($fundSourceOrderMap): array {
+                    return [
+                        $fundSourceOrderMap->get((int) $plan->fund_source_id, 9999),
+                        (int) $plan->pap_id,
+                        (int) $plan->id,
+                    ];
+                })
+                ->values();
 
-        $monthlyReport = ($selectedOuId)
-            ? MonthlyReport::with(['fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+            $consolidatedReportsByFundSource = MonthlyReport::with(['operatingUnit', 'fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
                 ->where('operating_unit_id', $selectedOuId)
                 ->where('year', $year)
                 ->where('month', $month)
-                ->where('fund_source_id', $selectedFundSourceId)
-                ->first()
-            : null;
+                ->get()
+                ->keyBy('fund_source_id');
 
-        $reportItemsByPlan = $monthlyReport
-            ? $monthlyReport->items->keyBy('bed2_plan_id')
+            $consolidatedReportsByKey = $consolidatedReportsByFundSource
+                ->keyBy(fn (MonthlyReport $report): string => "{$report->operating_unit_id}:{$report->fund_source_id}");
+
+            $monthlyReport = null;
+            $reportItemsByPlan = $consolidatedReportsByFundSource
+                ->flatMap(fn (MonthlyReport $report): Collection => $report->items)
+                ->keyBy('bed2_plan_id');
+        } else {
+            $approvedPlans = $selectedOuId
+                ? Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource'])
+                    ->where('operating_unit_id', $selectedOuId)
+                    ->where('year', $year)
+                    ->where('fund_source_id', $selectedFundSourceId)
+                    ->where('status', 'approved')
+                    ->orderBy('pap_id')
+                    ->orderBy('id')
+                    ->get()
+                : collect();
+
+            $consolidatedReportsByFundSource = collect();
+            $consolidatedReportsByKey = collect();
+
+            $monthlyReport = ($selectedOuId)
+                ? MonthlyReport::with(['fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+                    ->where('operating_unit_id', $selectedOuId)
+                    ->where('year', $year)
+                    ->where('month', $month)
+                    ->where('fund_source_id', $selectedFundSourceId)
+                    ->first()
+                : null;
+
+            $reportItemsByPlan = $monthlyReport
+                ? $monthlyReport->items->keyBy('bed2_plan_id')
+                : collect();
+        }
+
+        $consolidatedScopePairs = $isAnyConsolidatedMode
+            ? $approvedPlans
+                ->unique(fn (Bed2Plan $p): string => "{$p->operating_unit_id}:{$p->fund_source_id}")
+                ->map(function (Bed2Plan $p) use ($consolidatedReportsByKey): array {
+                    $key = "{$p->operating_unit_id}:{$p->fund_source_id}";
+
+                    return [
+                        'key' => $key,
+                        'operating_unit' => $p->operatingUnit,
+                        'fund_source' => $p->fundSource,
+                        'report' => $consolidatedReportsByKey->get($key),
+                    ];
+                })
+                ->values()
             : collect();
+
+        $consolidatedScopeSummary = [
+            'total_pairs' => $consolidatedScopePairs->count(),
+            'evaluated_pairs' => $consolidatedScopePairs->filter(fn (array $pair): bool => $pair['report']?->status === 'evaluated')->count(),
+            'operating_unit_count' => $consolidatedScopePairs->pluck('operating_unit.id')->filter()->unique()->count(),
+            'fund_source_count' => $consolidatedScopePairs->pluck('fund_source.id')->filter()->unique()->count(),
+            'codes' => $consolidatedScopePairs->pluck('fund_source.code')->filter()->unique()->values()->all(),
+        ];
+
+        $yearReportsByMonth = collect();
+        $monthTabStatusByMonth = [];
+
+        if ($isAllOperatingUnits && ! empty($coveredOuIds)) {
+            $allYearReports = MonthlyReport::whereIn('operating_unit_id', $coveredOuIds)
+                ->where('year', $year)
+                ->when(! $isConsolidatedFundSources, fn ($q) => $q->where('fund_source_id', $selectedFundSourceId))
+                ->get()
+                ->groupBy('month');
+
+            $expectedPairs = max(1, (int) $consolidatedScopeSummary['total_pairs']);
+            for ($m = 1; $m <= 12; $m++) {
+                $monthReports = $allYearReports->get($m, collect());
+                if ($monthReports->isEmpty()) {
+                    continue;
+                }
+                $statuses = $monthReports->pluck('status');
+                $evaluatedCount = $statuses->filter(fn (string $s): bool => $s === 'evaluated')->count();
+                if ($evaluatedCount >= $expectedPairs) {
+                    $monthTabStatusByMonth[$m] = 'evaluated';
+                } elseif ($statuses->contains('returned')) {
+                    $monthTabStatusByMonth[$m] = 'returned';
+                } elseif ($statuses->contains('head_approved')) {
+                    $monthTabStatusByMonth[$m] = 'head_approved';
+                } elseif ($statuses->contains('submitted')) {
+                    $monthTabStatusByMonth[$m] = 'submitted';
+                } else {
+                    $monthTabStatusByMonth[$m] = 'draft';
+                }
+            }
+        } elseif ($selectedOuId && $isConsolidatedFundSources) {
+            $allYearReports = MonthlyReport::where('operating_unit_id', $selectedOuId)
+                ->where('year', $year)
+                ->get()
+                ->groupBy('month');
+
+            $expectedFundCount = max(1, $approvedFundSourceIds->count());
+            for ($m = 1; $m <= 12; $m++) {
+                $monthReports = $allYearReports->get($m, collect());
+                if ($monthReports->isEmpty()) {
+                    continue;
+                }
+                $statuses = $monthReports->pluck('status');
+                $evaluatedCount = $statuses->filter(fn (string $s): bool => $s === 'evaluated')->count();
+                if ($evaluatedCount >= $expectedFundCount) {
+                    $monthTabStatusByMonth[$m] = 'evaluated';
+                } elseif ($statuses->contains('returned')) {
+                    $monthTabStatusByMonth[$m] = 'returned';
+                } elseif ($statuses->contains('head_approved')) {
+                    $monthTabStatusByMonth[$m] = 'head_approved';
+                } elseif ($statuses->contains('submitted')) {
+                    $monthTabStatusByMonth[$m] = 'submitted';
+                } else {
+                    $monthTabStatusByMonth[$m] = 'draft';
+                }
+            }
+        } elseif ($selectedOuId) {
+            $yearReportsByMonth = MonthlyReport::where('operating_unit_id', $selectedOuId)
+                ->where('year', $year)
+                ->where('fund_source_id', $selectedFundSourceId)
+                ->get()
+                ->keyBy('month');
+            $monthTabStatusByMonth = $yearReportsByMonth
+                ->map(fn (MonthlyReport $report): string => $report->status)
+                ->all();
+        }
 
         $otherMonthsActuals = $this->getOtherMonthsActuals($approvedPlans->pluck('id'), $year, $month);
 
-        $hasActiveUnlock = $this->hasActiveUnlock($monthlyReport);
-        $reportStatus = $monthlyReport?->status ?? 'draft';
-        $canCreateReport = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder']);
-        $canEditReport = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.edit', ['admin', 'encoder']);
-        $canSubmitReport = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.submit', ['admin', 'encoder']);
-        $canUploadMov = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.upload_mov', ['admin', 'encoder']);
-        $canDeleteMov = ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.delete_mov', ['admin', 'encoder']);
+        $activeUnlock = $isAnyConsolidatedMode ? null : $this->getActiveUnlock($monthlyReport);
+        $hasActiveUnlock = $activeUnlock !== null;
+        $reportStatus = $isAnyConsolidatedMode ? 'consolidated' : ($monthlyReport?->status ?? 'draft');
+        $canCreateReport = ! $isAnyConsolidatedMode && ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.create', ['admin', 'encoder']);
+        $canEditReport = ! $isAnyConsolidatedMode && ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.edit', ['admin', 'encoder']);
+        $canSubmitReport = ! $isAnyConsolidatedMode && ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.submit', ['admin', 'encoder']);
+        $canUploadMov = ! $isAnyConsolidatedMode && ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.upload_mov', ['admin', 'encoder']);
+        $canDeleteMov = ! $isAnyConsolidatedMode && ! $currentUser->hasRole('higher-up') && $this->hasReportPermission($currentUser, 'reports.delete_mov', ['admin', 'encoder']);
 
         $canSaveDraft = ($monthlyReport ? $canEditReport : $canCreateReport)
             && $selectedOuId !== null
@@ -185,10 +569,30 @@ class MonthlyReportController extends Controller
             $year,
         ])->unique()->sortDesc()->values()->all();
 
+        $timelineData = (! $isAnyConsolidatedMode && $monthlyReport)
+            ? $this->buildReportTimeline($monthlyReport)
+            : ['entries' => collect(), 'latest_return' => null];
+        $reportTimeline = $timelineData['entries'];
+        $latestReturnEntry = $timelineData['latest_return'];
+
+        $movGateMode = $this->resolveMovGateMode();
+        $evidenceMovCount = (int) $reportItemsByPlan->sum(fn (MonthlyReportItem $item): int => $item->meansOfVerification->count());
+        $missingMovIndicators = [];
+        if ($movGateMode !== 'off') {
+            foreach ($approvedPlans as $plan) {
+                /** @var MonthlyReportItem|null $savedItem */
+                $savedItem = $reportItemsByPlan->get($plan->id);
+                if ($savedItem !== null && (float) $savedItem->actual > 0.0 && $savedItem->meansOfVerification->isEmpty()) {
+                    $missingMovIndicators[] = $plan->performanceIndicator?->name ?? "Indicator #{$plan->id}";
+                }
+            }
+        }
+        $missingMovSummary = [
+            'count' => count($missingMovIndicators),
+            'indicators' => $missingMovIndicators,
+        ];
+
         $months = self::MONTHS;
-        $isHead = $this->hasReportPermission($currentUser, 'reports.head_endorse', ['admin', 'ou-head']);
-        $isPmoReviewer = $this->hasReportPermission($currentUser, 'reports.evaluate', ['admin', 'evaluator']);
-        $canReturnReport = $this->hasReportPermission($currentUser, 'reports.return', ['admin', 'evaluator', 'ou-head']);
 
         return view('monthly-reports.index', compact(
             'months',
@@ -198,18 +602,41 @@ class MonthlyReportController extends Controller
             'operatingUnits',
             'selectedOu',
             'selectedOuId',
+            'isAllOperatingUnits',
+            'isAnyConsolidatedMode',
+            'ouQueryParam',
+            'approvedFundSourceIds',
             'fundSources',
+            'fundSourceStatusItems',
+            'fundSourceStatusSummary',
             'selectedFundSource',
             'selectedFundSourceId',
+            'isConsolidatedFundSources',
+            'fundSourceQueryParam',
+            'consolidatedReportsByFundSource',
+            'consolidatedReportsByKey',
+            'consolidatedScopePairs',
+            'consolidatedScopeSummary',
+            'yearReportsByMonth',
+            'monthTabStatusByMonth',
+            'pmoPendingQueue',
+            'otherMonthPendingPmoCounts',
+            'nextPendingPmoReport',
             'reportingPeriodsByMonth',
             'reportingPeriod',
             'isPeriodOpen',
             'hasActiveUnlock',
+            'activeUnlock',
             'approvedPlans',
             'monthlyReport',
             'reportItemsByPlan',
             'otherMonthsActuals',
             'reportStatus',
+            'reportTimeline',
+            'latestReturnEntry',
+            'movGateMode',
+            'evidenceMovCount',
+            'missingMovSummary',
             'canEncode',
             'canSaveDraft',
             'canSubmitToChief',
@@ -322,8 +749,17 @@ class MonthlyReportController extends Controller
         $otherMonthsActuals = $this->getOtherMonthsActuals($approvedPlans->keys(), $year, $month);
         $submittedItems = collect($validated['items'])->keyBy(fn (array $row): int => (int) $row['bed2_plan_id']);
 
+        $movGateMode = $this->resolveMovGateMode();
+        $movCountsByIndicator = $existingReport
+            ? $existingReport->items()
+                ->withCount('meansOfVerification')
+                ->get()
+                ->pluck('means_of_verification_count', 'performance_indicator_id')
+            : collect();
+
         $rcaErrors = [];
         $missingActualIndicators = [];
+        $missingMovIndicators = [];
         $preparedItems = [];
 
         foreach ($approvedPlans as $planId => $plan) {
@@ -335,6 +771,9 @@ class MonthlyReportController extends Controller
             }
 
             $monthlyActual = $rawActual !== null && $rawActual !== '' ? (float) $rawActual : 0.0;
+            if ($movGateMode !== 'off' && $monthlyActual > 0.0 && (int) ($movCountsByIndicator[$plan->performance_indicator_id] ?? 0) === 0) {
+                $missingMovIndicators[] = $plan->performanceIndicator?->name ?? "Indicator #{$planId}";
+            }
             $monthlyTarget = (float) $plan->{"m{$month}_target"};
             $annualTarget = (float) $plan->annual_target;
             $isMaintained = $plan->isMaintainedTarget();
@@ -398,6 +837,18 @@ class MonthlyReportController extends Controller
             );
         }
 
+        if ($action === 'submit' && $movGateMode === 'strict' && ! empty($missingMovIndicators)) {
+            $list = implode(', ', array_slice($missingMovIndicators, 0, 3));
+            $suffix = count($missingMovIndicators) > 3 ? ' and '.(count($missingMovIndicators) - 3).' more' : '';
+
+            return back()->withInput()->with(
+                'error',
+                "Cannot submit: COA evidence (MOV) is required for indicators reporting actuals > 0. Please attach at least one MOV file for: {$list}{$suffix}."
+            );
+        }
+
+        $wasReturned = $existingReport?->status === 'returned';
+
         $report = DB::transaction(function () use ($existingReport, $ouId, $fundSourceId, $reportingPeriod, $year, $month, $action, $currentUser, $preparedItems): MonthlyReport {
             $payload = [
                 'reporting_period_id' => $reportingPeriod?->id,
@@ -436,10 +887,24 @@ class MonthlyReportController extends Controller
         });
 
         try {
+            $auditValues = [
+                'year' => $year,
+                'month' => $month,
+                'status' => $report->status,
+                'items' => count($preparedItems),
+                'resubmitted' => $action === 'submit' && $wasReturned,
+            ];
+            if ($action === 'submit' && $movGateMode !== 'off') {
+                $auditValues['missing_mov_count'] = count($missingMovIndicators);
+                if (! empty($missingMovIndicators)) {
+                    $auditValues['missing_mov_indicators'] = array_slice($missingMovIndicators, 0, 10);
+                }
+            }
+
             AuditLog::record(
                 action: $action === 'submit' ? 'monthly_report.submitted' : 'monthly_report.saved_draft',
                 auditable: $report,
-                newValues: ['year' => $year, 'month' => $month, 'status' => $report->status, 'items' => count($preparedItems)],
+                newValues: $auditValues,
                 request: $request
             );
         } catch (Throwable $e) {
@@ -455,9 +920,21 @@ class MonthlyReportController extends Controller
             ? "{$monthName} {$year} Monthly Accomplishment Report submitted to Division Chief for review."
             : "{$monthName} {$year} Monthly Accomplishment draft saved.";
 
-        return redirect()
+        $redirect = redirect()
             ->route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $ouId, 'fund_source_id' => $fundSourceId])
             ->with('status', $msg);
+
+        if ($action === 'submit' && $movGateMode === 'warn' && ! empty($missingMovIndicators)) {
+            $redirect->with(
+                'mov_warning',
+                sprintf(
+                    'Submitted with COA Evidence Notice: %d indicator(s) reported accomplishments > 0 without an attached MOV file. Attach supporting proofs before PMO evaluation if required.',
+                    count($missingMovIndicators)
+                )
+            );
+        }
+
+        return $redirect;
     }
 
     /**
@@ -550,6 +1027,139 @@ class MonthlyReportController extends Controller
     }
 
     /**
+     * Batch-endorse all submitted monthly reports across Funding Sources (and OUs for PMO/Admin).
+     */
+    public function batchHeadApprove(Request $request): RedirectResponse
+    {
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        if (! $this->hasReportPermission($currentUser, 'reports.head_endorse', ['admin', 'ou-head'])) {
+            abort(403, 'Only users with Division endorsement authority (reports.head_endorse) may endorse monthly reports.');
+        }
+
+        $validated = $request->validate([
+            'year' => ['required', 'integer', 'min:2020', 'max:2099'],
+            'month' => ['required', 'integer', 'min:1', 'max:12'],
+            'operating_unit_id' => ['nullable', 'string'],
+            'fund_source_id' => ['nullable', 'string'],
+        ]);
+
+        $year = (int) $validated['year'];
+        $month = (int) $validated['month'];
+        $rawOu = strtolower(trim((string) ($validated['operating_unit_id'] ?? '')));
+        $rawFs = strtolower(trim((string) ($validated['fund_source_id'] ?? '')));
+
+        $canManageAnyUnit = $currentUser->hasAnyRole(['superadmin', 'admin']) || $currentUser->can('bed2.manage_all_units');
+        if (! $canManageAnyUnit) {
+            if ($rawOu !== '' && $rawOu !== 'all' && (int) $rawOu !== (int) $currentUser->operating_unit_id) {
+                abort(403, 'Unauthorized access to another Operating Unit monthly reports.');
+            }
+            $ouId = (int) $currentUser->operating_unit_id;
+        } else {
+            $ouId = ($rawOu !== '' && $rawOu !== 'all' && is_numeric($rawOu)) ? (int) $rawOu : null;
+        }
+
+        $fsId = ($rawFs !== '' && $rawFs !== 'all' && is_numeric($rawFs)) ? (int) $rawFs : null;
+
+        $reports = MonthlyReport::with(['operatingUnit', 'fundSource', 'submittedBy'])
+            ->where('year', $year)
+            ->where('month', $month)
+            ->where('status', 'submitted')
+            ->when($ouId, fn ($q) => $q->where('operating_unit_id', $ouId))
+            ->when($fsId, fn ($q) => $q->where('fund_source_id', $fsId))
+            ->get();
+
+        if ($reports->isEmpty()) {
+            return back()->with('error', 'No submitted monthly reports found to endorse for the selected scope.');
+        }
+
+        foreach ($reports as $report) {
+            $report->update([
+                'status' => 'head_approved',
+                'head_approved_by' => $currentUser->id,
+                'head_approved_at' => now(),
+            ]);
+
+            try {
+                AuditLog::record(
+                    action: 'monthly_report.head_approved',
+                    auditable: $report,
+                    newValues: ['status' => 'head_approved', 'batch' => true],
+                    request: $request
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+
+            $this->notifyMonthlyWorkflowEvent('head_approved', $report, $currentUser);
+        }
+
+        return back()->with('status', "Batch-endorsed {$reports->count()} monthly report(s) to PMO for evaluation.");
+    }
+
+    /**
+     * Batch-validate and lock all pending monthly reports across Funding Sources / Operating Units.
+     */
+    public function batchEvaluate(Request $request): RedirectResponse
+    {
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        if (! $this->hasReportPermission($currentUser, 'reports.evaluate', ['admin', 'evaluator'])) {
+            abort(403, 'Only authorized PMO Evaluators (reports.evaluate) may certify monthly reports.');
+        }
+
+        $validated = $request->validate([
+            'year' => ['required', 'integer', 'min:2020', 'max:2099'],
+            'month' => ['required', 'integer', 'min:1', 'max:12'],
+            'operating_unit_id' => ['nullable', 'string'],
+            'fund_source_id' => ['nullable', 'string'],
+        ]);
+
+        $year = (int) $validated['year'];
+        $month = (int) $validated['month'];
+        $rawOu = strtolower(trim((string) ($validated['operating_unit_id'] ?? '')));
+        $rawFs = strtolower(trim((string) ($validated['fund_source_id'] ?? '')));
+
+        $ouId = ($rawOu !== '' && $rawOu !== 'all' && is_numeric($rawOu)) ? (int) $rawOu : null;
+        $fsId = ($rawFs !== '' && $rawFs !== 'all' && is_numeric($rawFs)) ? (int) $rawFs : null;
+
+        $reports = MonthlyReport::with(['operatingUnit', 'fundSource', 'submittedBy'])
+            ->where('year', $year)
+            ->where('month', $month)
+            ->whereIn('status', ['head_approved', 'submitted'])
+            ->when($ouId, fn ($q) => $q->where('operating_unit_id', $ouId))
+            ->when($fsId, fn ($q) => $q->where('fund_source_id', $fsId))
+            ->get();
+
+        if ($reports->isEmpty()) {
+            return back()->with('error', 'No monthly reports awaiting PMO validation for the selected scope.');
+        }
+
+        foreach ($reports as $report) {
+            $report->update([
+                'status' => 'evaluated',
+                'evaluated_by' => $currentUser->id,
+                'evaluated_at' => now(),
+            ]);
+
+            try {
+                AuditLog::record(
+                    action: 'monthly_report.evaluated',
+                    auditable: $report,
+                    newValues: ['status' => 'evaluated', 'batch' => true],
+                    request: $request
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+
+            $this->notifyMonthlyWorkflowEvent('evaluated', $report, $currentUser);
+        }
+
+        return back()->with('status', "Batch-validated and locked {$reports->count()} monthly report(s) by PMO.");
+    }
+
+    /**
      * Return a monthly accomplishment report to the encoder for revision.
      */
     public function returnReport(Request $request): RedirectResponse
@@ -579,23 +1189,29 @@ class MonthlyReportController extends Controller
         }
 
         $stage = $isPmo ? 'PMO' : 'Division Chief';
+        $rawRemarks = trim($validated['remarks']);
         $report->update([
             'status' => 'returned',
-            'remarks' => "Returned by {$stage}: ".trim($validated['remarks']),
+            'remarks' => "Returned by {$stage}: {$rawRemarks}",
         ]);
 
         try {
             AuditLog::record(
                 action: 'monthly_report.returned',
                 auditable: $report,
-                newValues: ['status' => 'returned', 'remarks' => $report->remarks],
+                newValues: [
+                    'status' => 'returned',
+                    'stage' => $stage,
+                    'reason' => $rawRemarks,
+                    'remarks' => $report->remarks,
+                ],
                 request: $request
             );
         } catch (Throwable $e) {
             report($e);
         }
 
-        $this->notifyMonthlyWorkflowEvent('returned', $report, $currentUser, $stage, trim($validated['remarks']));
+        $this->notifyMonthlyWorkflowEvent('returned', $report, $currentUser, $stage, $rawRemarks);
 
         return back()->with('status', 'Monthly Accomplishment Report returned to Encoder for revision.');
     }
@@ -707,15 +1323,67 @@ class MonthlyReportController extends Controller
             'description' => ! empty($validated['description']) ? trim($validated['description']) : null,
         ]);
 
+        try {
+            AuditLog::record(
+                action: 'mov.uploaded',
+                auditable: $mov,
+                newValues: [
+                    'monthly_report_id' => $report->id,
+                    'operating_unit_id' => $report->operating_unit_id,
+                    'year' => $year,
+                    'month' => $month,
+                    'bed2_plan_id' => $plan->id,
+                    'file_name' => $mov->file_name,
+                    'file_type' => $mov->file_type,
+                    'file_size' => $mov->file_size,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        $previewKind = $mov->previewKind();
+
         return response()->json([
             'success' => true,
             'mov' => [
                 'id' => $mov->id,
                 'file_name' => $mov->file_name,
                 'size_kb' => max(1, (int) ceil(($mov->file_size ?? 0) / 1024)),
+                'preview_url' => $previewKind !== null ? route('monthly-reports.mov.preview', $mov) : null,
+                'is_previewable' => $previewKind !== null,
+                'preview_kind' => $previewKind,
                 'download_url' => route('monthly-reports.mov.download', $mov),
                 'delete_url' => route('monthly-reports.mov.destroy', $mov),
             ],
+        ]);
+    }
+
+    /**
+     * Stream an attached PDF or image MOV file inline for modal preview.
+     */
+    public function previewMov(MeansOfVerification $mov): StreamedResponse
+    {
+        $absolutePath = $this->authorizeAndResolveMovFile($mov, 'preview');
+
+        if (! $mov->isPreviewable()) {
+            abort(415, 'Inline preview is only supported for PDF and image files. Please download this file instead.');
+        }
+
+        $safeFilename = str_replace(['"', "\r", "\n", '\\', '/'], '', basename((string) $mov->file_name)) ?: 'document';
+
+        return response()->stream(function () use ($absolutePath): void {
+            $stream = fopen($absolutePath, 'rb');
+            if ($stream !== false) {
+                fpassthru($stream);
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mov->resolvedMimeType(),
+            'Content-Disposition' => 'inline; filename="'.$safeFilename.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=300',
         ]);
     }
 
@@ -724,33 +1392,7 @@ class MonthlyReportController extends Controller
      */
     public function downloadMov(MeansOfVerification $mov): StreamedResponse
     {
-        $mov->loadMissing('monthlyReportItem.monthlyReport');
-        $report = $mov->monthlyReportItem?->monthlyReport;
-        if (! $report) {
-            abort(404);
-        }
-
-        /** @var User $currentUser */
-        $currentUser = Auth::user();
-        if (! $this->hasReportPermission($currentUser, 'reports.view', ['admin', 'evaluator', 'higher-up', 'ou-head', 'encoder'])) {
-            abort(403, 'Unauthorized to download MOV files.');
-        }
-
-        $canViewAll = $this->canAccessAllUnitsForReports($currentUser);
-
-        if (! $canViewAll && (int) $currentUser->operating_unit_id !== (int) $report->operating_unit_id) {
-            abort(403, 'Unauthorized to download MOV files for another Operating Unit.');
-        }
-
-        $absolutePath = storage_path('app/'.$mov->file_path);
-        if (! is_file($absolutePath)) {
-            abort(404, 'MOV file not found on storage.');
-        }
-
-        $headers = [];
-        if ($mov->file_type) {
-            $headers['Content-Type'] = $mov->file_type;
-        }
+        $absolutePath = $this->authorizeAndResolveMovFile($mov, 'download');
 
         return response()->streamDownload(function () use ($absolutePath): void {
             $stream = fopen($absolutePath, 'rb');
@@ -758,13 +1400,15 @@ class MonthlyReportController extends Controller
                 fpassthru($stream);
                 fclose($stream);
             }
-        }, $mov->file_name, $headers);
+        }, $mov->file_name, [
+            'Content-Type' => $mov->resolvedMimeType(),
+        ]);
     }
 
     /**
      * Delete an attached MOV file while the monthly report is editable.
      */
-    public function deleteMov(MeansOfVerification $mov): JsonResponse
+    public function deleteMov(Request $request, MeansOfVerification $mov): JsonResponse
     {
         $mov->loadMissing('monthlyReportItem.monthlyReport.reportingPeriod');
         $report = $mov->monthlyReportItem?->monthlyReport;
@@ -796,11 +1440,32 @@ class MonthlyReportController extends Controller
             return response()->json(['success' => false, 'message' => 'MOV files cannot be removed after submission or outside an open window.'], 422);
         }
 
+        $oldValues = [
+            'monthly_report_id' => $report->id,
+            'operating_unit_id' => $report->operating_unit_id,
+            'year' => $report->year,
+            'month' => $report->month,
+            'file_name' => $mov->file_name,
+            'file_type' => $mov->file_type,
+            'file_size' => $mov->file_size,
+        ];
+
         $absolutePath = $mov->file_path ? storage_path('app/'.$mov->file_path) : null;
         if ($absolutePath && is_file($absolutePath)) {
             @unlink($absolutePath);
         }
         $mov->delete();
+
+        try {
+            AuditLog::record(
+                action: 'mov.deleted',
+                auditable: $mov,
+                oldValues: $oldValues,
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return response()->json(['success' => true]);
     }
@@ -822,15 +1487,36 @@ class MonthlyReportController extends Controller
         $year = $ctx['year'];
         $month = $ctx['month'];
         $monthName = $ctx['monthName'];
+        $isAllOus = (bool) ($ctx['isAllOperatingUnits'] ?? false);
+        $isConsolidatedFunds = (bool) ($ctx['isConsolidatedFundSources'] ?? false);
         $ouCode = $ctx['selectedOu']?->code ?? 'UNIT';
-        $fundCode = $ctx['selectedFundSource']?->code ? "-{$ctx['selectedFundSource']->code}" : '';
-        $filename = "Monthly-Accomplishment-{$ouCode}{$fundCode}-FY{$year}-M{$month}.csv";
+        if ($isAllOus && $isConsolidatedFunds) {
+            $filename = "Monthly-Accomplishment-BUREAU-ALL-FUNDS-FY{$year}-M{$month}.csv";
+        } elseif ($isAllOus) {
+            $bannerCode = $ctx['selectedFundSource']?->code ?? 'BANNER';
+            $filename = "Monthly-Accomplishment-ALL-OUS-{$bannerCode}-FY{$year}-M{$month}.csv";
+        } else {
+            $fundCode = $isConsolidatedFunds
+                ? '-ALL-FUNDS'
+                : ($ctx['selectedFundSource']?->code ? "-{$ctx['selectedFundSource']->code}" : '');
+            $filename = "Monthly-Accomplishment-{$ouCode}{$fundCode}-FY{$year}-M{$month}.csv";
+        }
 
-        return response()->streamDownload(function () use ($ctx, $month, $monthName, $year): void {
+        return response()->streamDownload(function () use ($ctx, $month, $monthName, $year, $isAllOus, $isConsolidatedFunds): void {
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, [
+            $headers = [];
+            if ($isAllOus) {
+                $headers[] = 'Operating Unit';
+                $headers[] = 'Funding Source';
+                $headers[] = 'Report Status';
+            } elseif ($isConsolidatedFunds) {
+                $headers[] = 'Funding Source';
+                $headers[] = 'Report Status';
+            }
+            array_push(
+                $headers,
                 'Program',
                 'Activity',
                 'Sub-activity Header',
@@ -849,7 +1535,8 @@ class MonthlyReportController extends Controller
                 'Correction',
                 'Corrective Action',
                 'MOV Count',
-            ]);
+            );
+            fputcsv($handle, $headers);
 
             foreach ($ctx['approvedPlans'] as $plan) {
                 $item = $ctx['reportItemsByPlan']->get($plan->id);
@@ -865,7 +1552,23 @@ class MonthlyReportController extends Controller
                 $monthPct = $monthlyTarget > 0 ? round(($monthlyActual / $monthlyTarget) * 100, 1).'%' : 'N/A';
                 $needsRca = self::requiresRootCauseAnalysis($monthlyTarget, $monthlyActual, $annualTarget, $annualActual, $isMaintained);
 
-                fputcsv($handle, [
+                $row = [];
+                if ($isAllOus) {
+                    $ou = $plan->operatingUnit;
+                    $fs = $plan->fundSource;
+                    $pairReport = $ctx['consolidatedReportsByKey']->get("{$plan->operating_unit_id}:{$plan->fund_source_id}");
+                    $row[] = $ou ? "{$ou->name} ({$ou->code})" : 'N/A';
+                    $row[] = $fs ? "[{$fs->code}] {$fs->name}" : FundSource::DEFAULT_CODE;
+                    $row[] = strtoupper(str_replace('_', ' ', $pairReport?->status ?? 'not_started'));
+                } elseif ($isConsolidatedFunds) {
+                    $fs = $plan->fundSource;
+                    $fsReport = $ctx['consolidatedReportsByFundSource']->get($plan->fund_source_id);
+                    $row[] = $fs ? "[{$fs->code}] {$fs->name}" : FundSource::DEFAULT_CODE;
+                    $row[] = strtoupper(str_replace('_', ' ', $fsReport?->status ?? 'not_started'));
+                }
+
+                array_push(
+                    $row,
                     $plan->pap?->category ?: $plan->pap?->name,
                     $plan->performanceIndicator?->activity,
                     $plan->performanceIndicator?->sub_program,
@@ -884,13 +1587,122 @@ class MonthlyReportController extends Controller
                     $item?->immediate_correction ?: ($needsRca ? '' : 'GOOD'),
                     $item?->preventative_action ?: ($needsRca ? '' : 'GOOD'),
                     $item?->meansOfVerification?->count() ?? 0,
-                ]);
+                );
+                fputcsv($handle, $row);
             }
 
             fclose($handle);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    public function exportXlsx(Request $request, Ims2026WorkbookExporter $exporter): StreamedResponse
+    {
+        $ctx = $this->resolveExportContext($request);
+        $year = $ctx['year'];
+        $month = $ctx['month'];
+        $isAllOus = (bool) ($ctx['isAllOperatingUnits'] ?? false);
+        $isConsolidatedFunds = (bool) ($ctx['isConsolidatedFundSources'] ?? false);
+        $ouCode = $ctx['selectedOu']?->code ?? 'UNIT';
+
+        if ($isAllOus && $isConsolidatedFunds) {
+            $filename = "Monthly-Accomplishment-BUREAU-ALL-FUNDS-FY{$year}-M{$month}.xlsx";
+        } elseif ($isAllOus) {
+            $bannerCode = $ctx['selectedFundSource']?->code ?? 'BANNER';
+            $filename = "Monthly-Accomplishment-ALL-OUS-{$bannerCode}-FY{$year}-M{$month}.xlsx";
+        } else {
+            $fundCode = $isConsolidatedFunds
+                ? '-ALL-FUNDS'
+                : ($ctx['selectedFundSource']?->code ? "-{$ctx['selectedFundSource']->code}" : '');
+            $filename = "Monthly-Accomplishment-{$ouCode}{$fundCode}-FY{$year}-M{$month}.xlsx";
+        }
+
+        $binary = $exporter->buildMonthlyWorkbook($ctx)->toBinary();
+
+        return response()->streamDownload(function () use ($binary): void {
+            echo $binary;
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * Download a 1-click ZIP Evidence Pack containing all scoped monthly MOV files and a COA manifest.
+     */
+    public function exportEvidencePack(Request $request, EvidencePackBuilder $builder): StreamedResponse|RedirectResponse
+    {
+        $ctx = $this->resolveExportContext($request);
+        $year = (int) $ctx['year'];
+        $month = (int) $ctx['month'];
+        $monthTag = sprintf('%02d', $month);
+        $isAllOus = (bool) ($ctx['isAllOperatingUnits'] ?? false);
+        $isConsolidatedFunds = (bool) ($ctx['isConsolidatedFundSources'] ?? false);
+        $ouSlug = $isAllOus ? 'BUREAU' : ($ctx['selectedOu']?->code ?? 'UNIT');
+        $fundSlug = $isConsolidatedFunds ? 'ALL-FUNDS' : ($ctx['selectedFundSource']?->code ?? FundSource::DEFAULT_CODE);
+
+        $itemIds = $ctx['reportItemsByPlan']->pluck('id')->filter()->values();
+        $movs = $itemIds->isNotEmpty()
+            ? MeansOfVerification::with([
+                'uploadedBy',
+                'monthlyReportItem.monthlyReport.operatingUnit',
+                'monthlyReportItem.monthlyReport.fundSource',
+                'monthlyReportItem.bed2Plan.pap',
+                'monthlyReportItem.bed2Plan.performanceIndicator',
+            ])
+                ->whereIn('monthly_report_item_id', $itemIds)
+                ->get()
+            : collect();
+
+        if ($movs->isEmpty()) {
+            return back()->with('error', 'No MOV evidence files are attached for the selected monthly reporting scope.');
+        }
+
+        $archiveTitle = "BPI-IPMS COA Evidence Pack — {$ouSlug} / {$fundSlug} / {$ctx['monthName']} {$year}";
+        $result = $builder->buildZip($movs, $archiveTitle);
+        $downloadName = "BPI_Evidence_Pack_{$ouSlug}_{$fundSlug}_{$year}_{$monthTag}.zip";
+
+        try {
+            AuditLog::record(
+                action: 'mov.evidence_pack_downloaded',
+                newValues: [
+                    'scope' => 'monthly',
+                    'year' => $year,
+                    'month' => $month,
+                    'operating_unit_id' => $ctx['ouQueryParam'],
+                    'fund_source_id' => $ctx['fundSourceQueryParam'],
+                    'files_packed' => $result['packed_files'],
+                    'missing_files' => $result['missing_files'],
+                    'filename' => $downloadName,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        $zipPath = $result['path'];
+
+        return response()->streamDownload(function () use ($zipPath): void {
+            try {
+                $stream = fopen($zipPath, 'rb');
+                if ($stream !== false) {
+                    fpassthru($stream);
+                    fclose($stream);
+                }
+            } finally {
+                @unlink($zipPath);
+            }
+        }, $downloadName, [
+            'Content-Type' => 'application/zip',
+        ]);
+    }
+
+    private function resolveMovGateMode(): string
+    {
+        $raw = strtolower(trim((string) config('bpi.mov_gate_mode', 'warn')));
+
+        return in_array($raw, ['warn', 'strict', 'off'], true) ? $raw : 'warn';
     }
 
     /**
@@ -911,39 +1723,247 @@ class MonthlyReportController extends Controller
 
         $year = (int) $request->input('year', date('Y'));
         $month = max(1, min(12, (int) $request->input('month', date('n'))));
-        $ouId = $isPmoOrExec && $request->filled('operating_unit_id')
-            ? (int) $request->input('operating_unit_id')
-            : (int) $currentUser->operating_unit_id;
+        $rawOuInput = $request->input('operating_unit_id');
+        $isAllOperatingUnits = $isPmoOrExec
+            && is_string($rawOuInput)
+            && strtolower(trim($rawOuInput)) === 'all';
+        $rawFundSourceInput = $request->input('fund_source_id');
+        $isConsolidatedFundSources = is_string($rawFundSourceInput)
+            && strtolower(trim($rawFundSourceInput)) === 'all';
 
-        $selectedOu = OperatingUnit::findOrFail($ouId);
-        $fundSourceId = $request->filled('fund_source_id')
-            ? (int) $request->input('fund_source_id')
-            : FundSource::resolveId(
-                Bed2Plan::where('operating_unit_id', $ouId)
+        if ($isAllOperatingUnits) {
+            $operatingUnits = OperatingUnit::coveredForReporting()
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get();
+            $coveredOuIds = $operatingUnits->pluck('id')->all();
+            $ouOrderMap = $operatingUnits->values()->mapWithKeys(fn (OperatingUnit $ou, int $idx): array => [(int) $ou->id => $idx]);
+
+            $approvedFundSourceIds = ! empty($coveredOuIds)
+                ? Bed2Plan::whereIn('operating_unit_id', $coveredOuIds)
                     ->where('year', $year)
                     ->where('status', 'approved')
-                    ->value('fund_source_id')
-            );
-        $selectedFundSource = FundSource::find($fundSourceId);
-        $approvedPlans = Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource'])
-            ->where('operating_unit_id', $ouId)
-            ->where('year', $year)
-            ->where('fund_source_id', $fundSourceId)
-            ->where('status', 'approved')
-            ->orderBy('pap_id')
-            ->orderBy('id')
-            ->get();
+                    ->select('fund_source_id')
+                    ->distinct()
+                    ->pluck('fund_source_id')
+                    ->filter()
+                    ->values()
+                : collect();
 
-        $monthlyReport = MonthlyReport::with(['fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
-            ->where('operating_unit_id', $ouId)
-            ->where('year', $year)
-            ->where('month', $month)
-            ->where('fund_source_id', $fundSourceId)
-            ->first();
+            $consolidatedFundSources = $approvedFundSourceIds->isNotEmpty()
+                ? FundSource::whereIn('id', $approvedFundSourceIds)
+                    ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+                    ->orderBy('code')
+                    ->get()
+                : FundSource::where('is_active', true)
+                    ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+                    ->orderBy('code')
+                    ->get();
 
-        $reportItemsByPlan = $monthlyReport
-            ? $monthlyReport->items->keyBy('bed2_plan_id')
-            : collect();
+            $fundSourceOrderMap = $consolidatedFundSources
+                ->values()
+                ->mapWithKeys(fn (FundSource $fs, int $idx): array => [(int) $fs->id => $idx]);
+
+            $selectedOu = null;
+            $ouQueryParam = 'all';
+
+            if ($isConsolidatedFundSources) {
+                $selectedFundSource = null;
+                $fundSourceQueryParam = 'all';
+            } else {
+                $requestedFundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
+                $selectedFundSource = $requestedFundSourceId
+                    ? FundSource::find($requestedFundSourceId)
+                    : ($consolidatedFundSources->first() ?? FundSource::find(FundSource::defaultId()));
+                $fundSourceQueryParam = $selectedFundSource?->id;
+            }
+
+            $approvedPlans = ! empty($coveredOuIds)
+                ? Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource'])
+                    ->whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->when(! $isConsolidatedFundSources && $selectedFundSource, fn ($q) => $q->where('fund_source_id', $selectedFundSource->id))
+                    ->get()
+                    ->sortBy(function (Bed2Plan $plan) use ($isConsolidatedFundSources, $fundSourceOrderMap, $ouOrderMap): array {
+                        if ($isConsolidatedFundSources) {
+                            return [
+                                $fundSourceOrderMap->get((int) $plan->fund_source_id, 9999),
+                                $ouOrderMap->get((int) $plan->operating_unit_id, 9999),
+                                (int) $plan->pap_id,
+                                (int) $plan->id,
+                            ];
+                        }
+
+                        return [
+                            $ouOrderMap->get((int) $plan->operating_unit_id, 9999),
+                            (int) $plan->pap_id,
+                            (int) $plan->id,
+                        ];
+                    })
+                    ->values()
+                : collect();
+
+            $consolidatedReportsByKey = ! empty($coveredOuIds)
+                ? MonthlyReport::with(['operatingUnit', 'fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+                    ->whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->where('month', $month)
+                    ->when(! $isConsolidatedFundSources && $selectedFundSource, fn ($q) => $q->where('fund_source_id', $selectedFundSource->id))
+                    ->get()
+                    ->keyBy(fn (MonthlyReport $report): string => "{$report->operating_unit_id}:{$report->fund_source_id}")
+                : collect();
+
+            $consolidatedReportsByFundSource = collect();
+            $monthlyReport = null;
+            $reportItemsByPlan = $consolidatedReportsByKey
+                ->flatMap(fn (MonthlyReport $report): Collection => $report->items)
+                ->keyBy('bed2_plan_id');
+
+            $consolidatedScopePairs = $approvedPlans
+                ->unique(fn (Bed2Plan $p): string => "{$p->operating_unit_id}:{$p->fund_source_id}")
+                ->map(function (Bed2Plan $p) use ($consolidatedReportsByKey): array {
+                    $key = "{$p->operating_unit_id}:{$p->fund_source_id}";
+
+                    return [
+                        'key' => $key,
+                        'operating_unit' => $p->operatingUnit,
+                        'fund_source' => $p->fundSource,
+                        'report' => $consolidatedReportsByKey->get($key),
+                    ];
+                })
+                ->values();
+
+            $consolidatedScopeSummary = [
+                'total_pairs' => $consolidatedScopePairs->count(),
+                'evaluated_pairs' => $consolidatedScopePairs->filter(fn (array $pair): bool => $pair['report']?->status === 'evaluated')->count(),
+                'operating_unit_count' => $consolidatedScopePairs->pluck('operating_unit.id')->filter()->unique()->count(),
+                'fund_source_count' => $consolidatedScopePairs->pluck('fund_source.id')->filter()->unique()->count(),
+                'codes' => $consolidatedScopePairs->pluck('fund_source.code')->filter()->unique()->values()->all(),
+            ];
+
+            $consolidatedStatusSummary = [
+                'total' => $consolidatedScopeSummary['total_pairs'],
+                'evaluated' => $consolidatedScopeSummary['evaluated_pairs'],
+                'codes' => $consolidatedScopeSummary['codes'],
+            ];
+        } else {
+            $ouId = $isPmoOrExec && $request->filled('operating_unit_id')
+                ? (int) $request->input('operating_unit_id')
+                : (int) $currentUser->operating_unit_id;
+
+            $selectedOu = OperatingUnit::findOrFail($ouId);
+            $ouQueryParam = $isPmoOrExec ? $selectedOu->id : null;
+
+            if ($isConsolidatedFundSources) {
+                $approvedFundSourceIds = Bed2Plan::where('operating_unit_id', $ouId)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->select('fund_source_id')
+                    ->distinct()
+                    ->pluck('fund_source_id')
+                    ->filter()
+                    ->values();
+
+                $consolidatedFundSources = $approvedFundSourceIds->isNotEmpty()
+                    ? FundSource::whereIn('id', $approvedFundSourceIds)
+                        ->orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+                        ->orderBy('code')
+                        ->get()
+                    : collect();
+
+                $fundSourceOrderMap = $consolidatedFundSources
+                    ->values()
+                    ->mapWithKeys(fn (FundSource $fs, int $idx): array => [(int) $fs->id => $idx]);
+
+                $selectedFundSource = null;
+                $fundSourceQueryParam = 'all';
+
+                $approvedPlans = Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource'])
+                    ->where('operating_unit_id', $ouId)
+                    ->where('year', $year)
+                    ->where('status', 'approved')
+                    ->get()
+                    ->sortBy(function (Bed2Plan $plan) use ($fundSourceOrderMap): array {
+                        return [
+                            $fundSourceOrderMap->get((int) $plan->fund_source_id, 9999),
+                            (int) $plan->pap_id,
+                            (int) $plan->id,
+                        ];
+                    })
+                    ->values();
+
+                $consolidatedReportsByFundSource = MonthlyReport::with(['operatingUnit', 'fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+                    ->where('operating_unit_id', $ouId)
+                    ->where('year', $year)
+                    ->where('month', $month)
+                    ->get()
+                    ->keyBy('fund_source_id');
+
+                $consolidatedReportsByKey = $consolidatedReportsByFundSource
+                    ->keyBy(fn (MonthlyReport $report): string => "{$report->operating_unit_id}:{$report->fund_source_id}");
+
+                $monthlyReport = null;
+                $reportItemsByPlan = $consolidatedReportsByFundSource
+                    ->flatMap(fn (MonthlyReport $report): Collection => $report->items)
+                    ->keyBy('bed2_plan_id');
+
+                $consolidatedStatusSummary = [
+                    'total' => $consolidatedFundSources->count(),
+                    'evaluated' => $consolidatedFundSources->filter(fn (FundSource $fs): bool => $consolidatedReportsByFundSource->get($fs->id)?->status === 'evaluated')->count(),
+                    'codes' => $consolidatedFundSources->pluck('code')->all(),
+                ];
+            } else {
+                $fundSourceId = $request->filled('fund_source_id')
+                    ? (int) $request->input('fund_source_id')
+                    : FundSource::resolveId(
+                        Bed2Plan::where('operating_unit_id', $ouId)
+                            ->where('year', $year)
+                            ->where('status', 'approved')
+                            ->value('fund_source_id')
+                    );
+                $selectedFundSource = FundSource::find($fundSourceId);
+                $fundSourceQueryParam = $selectedFundSource?->id;
+                $consolidatedFundSources = collect();
+                $consolidatedReportsByFundSource = collect();
+                $consolidatedReportsByKey = collect();
+
+                $approvedPlans = Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource'])
+                    ->where('operating_unit_id', $ouId)
+                    ->where('year', $year)
+                    ->where('fund_source_id', $fundSourceId)
+                    ->where('status', 'approved')
+                    ->orderBy('pap_id')
+                    ->orderBy('id')
+                    ->get();
+
+                $monthlyReport = MonthlyReport::with(['fundSource', 'items.meansOfVerification', 'submittedBy', 'headApprovedBy', 'evaluatedBy'])
+                    ->where('operating_unit_id', $ouId)
+                    ->where('year', $year)
+                    ->where('month', $month)
+                    ->where('fund_source_id', $fundSourceId)
+                    ->first();
+
+                $reportItemsByPlan = $monthlyReport
+                    ? $monthlyReport->items->keyBy('bed2_plan_id')
+                    : collect();
+
+                $consolidatedStatusSummary = [
+                    'total' => $selectedFundSource ? 1 : 0,
+                    'evaluated' => $monthlyReport?->status === 'evaluated' ? 1 : 0,
+                    'codes' => $selectedFundSource ? [$selectedFundSource->code] : [],
+                ];
+            }
+
+            $consolidatedScopePairs = collect();
+            $consolidatedScopeSummary = [
+                'total_pairs' => $consolidatedStatusSummary['total'],
+                'evaluated_pairs' => $consolidatedStatusSummary['evaluated'],
+                'operating_unit_count' => $approvedPlans->isNotEmpty() ? 1 : 0,
+                'fund_source_count' => $consolidatedStatusSummary['total'],
+                'codes' => $consolidatedStatusSummary['codes'],
+            ];
+        }
 
         $otherMonthsActuals = $this->getOtherMonthsActuals($approvedPlans->pluck('id'), $year, $month);
         $monthName = self::MONTHS[$month] ?? "Month {$month}";
@@ -953,7 +1973,17 @@ class MonthlyReportController extends Controller
             'month',
             'monthName',
             'selectedOu',
+            'isAllOperatingUnits',
+            'ouQueryParam',
             'selectedFundSource',
+            'isConsolidatedFundSources',
+            'fundSourceQueryParam',
+            'consolidatedFundSources',
+            'consolidatedReportsByFundSource',
+            'consolidatedReportsByKey',
+            'consolidatedScopePairs',
+            'consolidatedScopeSummary',
+            'consolidatedStatusSummary',
             'approvedPlans',
             'monthlyReport',
             'reportItemsByPlan',
@@ -1007,17 +2037,24 @@ class MonthlyReportController extends Controller
 
     private function hasActiveUnlock(?MonthlyReport $report): bool
     {
+        return $this->getActiveUnlock($report) !== null;
+    }
+
+    private function getActiveUnlock(?MonthlyReport $report): ?UnlockRequest
+    {
         if (! $report) {
-            return false;
+            return null;
         }
 
-        return UnlockRequest::where('monthly_report_id', $report->id)
+        return UnlockRequest::with('reviewedBy')
+            ->where('monthly_report_id', $report->id)
             ->where('status', 'approved')
             ->where(function ($query): void {
                 $query->whereNull('expires_at')
                     ->orWhere('expires_at', '>', now());
             })
-            ->exists();
+            ->orderByDesc('expires_at')
+            ->first();
     }
 
     /**
@@ -1030,7 +2067,7 @@ class MonthlyReportController extends Controller
         ?string $stage = null,
         ?string $remarks = null
     ): void {
-        $report->loadMissing(['operatingUnit', 'submittedBy']);
+        $report->loadMissing(['operatingUnit', 'fundSource', 'submittedBy']);
         $unit = $report->operatingUnit;
         if (! $unit) {
             return;
@@ -1040,14 +2077,19 @@ class MonthlyReportController extends Controller
         $unitLabel = "{$unit->name} ({$unitCode})";
         $monthName = self::MONTHS[(int) $report->month] ?? "Month {$report->month}";
         $periodLabel = "{$monthName} {$report->year}";
-        $reportUrl = route('monthly-reports.index', [
+        $fundSourceLabel = $report->fundSource
+            ? "[{$report->fundSource->code}] {$report->fundSource->name}"
+            : FundSource::DEFAULT_CODE;
+        $reportUrl = route('monthly-reports.index', array_filter([
             'year' => $report->year,
             'month' => $report->month,
             'operating_unit_id' => $unit->id,
-        ]);
+            'fund_source_id' => $report->fund_source_id,
+        ]));
 
         $details = [
             'Operating Unit' => $unitLabel,
+            'Funding Source' => $fundSourceLabel,
             'Reporting Month' => $periodLabel,
         ];
 
@@ -1188,5 +2230,224 @@ class MonthlyReportController extends Controller
         }
 
         return "Accomplishment encoding is locked: {$monthName} {$year} does not have an open reporting period.";
+    }
+
+    /**
+     * Enforce MOV view permission + Operating Unit isolation and resolve its readable storage path.
+     */
+    private function authorizeAndResolveMovFile(MeansOfVerification $mov, string $verb = 'access'): string
+    {
+        $mov->loadMissing('monthlyReportItem.monthlyReport');
+        $report = $mov->monthlyReportItem?->monthlyReport;
+        if (! $report) {
+            abort(404);
+        }
+
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        if (! $this->hasReportPermission($currentUser, 'reports.view', ['admin', 'evaluator', 'higher-up', 'ou-head', 'encoder'])) {
+            abort(403, "Unauthorized to {$verb} MOV files.");
+        }
+
+        $canViewAll = $this->canAccessAllUnitsForReports($currentUser);
+        if (! $canViewAll && (int) $currentUser->operating_unit_id !== (int) $report->operating_unit_id) {
+            abort(403, "Unauthorized to {$verb} MOV files for another Operating Unit.");
+        }
+
+        $absolutePath = storage_path('app/'.$mov->file_path);
+        if (! is_file($absolutePath)) {
+            abort(404, 'MOV file not found on storage.');
+        }
+
+        return $absolutePath;
+    }
+
+    /**
+     * Build the chronological Submission / Endorsement / Return / Certification timeline for a monthly report.
+     *
+     * @return array{entries: Collection<int, array<string, mixed>>, latest_return: ?array<string, mixed>}
+     */
+    private function buildReportTimeline(MonthlyReport $monthlyReport): array
+    {
+        $timelineActions = [
+            'monthly_report.saved_draft',
+            'monthly_report.submitted',
+            'monthly_report.head_approved',
+            'monthly_report.evaluated',
+            'monthly_report.returned',
+        ];
+
+        $logs = AuditLog::with('user')
+            ->where('auditable_type', MonthlyReport::class)
+            ->where('auditable_id', $monthlyReport->id)
+            ->whereIn('action', $timelineActions)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        if ($logs->isNotEmpty()) {
+            $entries = $logs->map(function (AuditLog $log): array {
+                /** @var array<string, mixed> $newValues */
+                $newValues = is_array($log->new_values) ? $log->new_values : [];
+                $actor = $log->user?->name ?? 'System';
+                $timestampFormatted = $log->created_at?->format('M d, Y g:i A') ?? '';
+                $timestampHuman = $log->created_at?->diffForHumans() ?? '';
+
+                if ($log->action === 'monthly_report.returned') {
+                    $rawRemarks = trim((string) ($newValues['remarks'] ?? ''));
+                    $stage = isset($newValues['stage']) ? trim((string) $newValues['stage']) : '';
+                    if ($stage === '' && preg_match('/^Returned by (PMO|Division Chief):/i', $rawRemarks, $matches) === 1) {
+                        $stage = $matches[1];
+                    }
+                    $stage = $stage !== '' ? $stage : 'Reviewer';
+
+                    $reason = isset($newValues['reason']) ? trim((string) $newValues['reason']) : '';
+                    if ($reason === '' && $rawRemarks !== '') {
+                        $reason = trim((string) preg_replace('/^Returned by (PMO|Division Chief):\s*/i', '', $rawRemarks));
+                    }
+
+                    return [
+                        'action' => $log->action,
+                        'label' => "Returned by {$stage}",
+                        'tone' => 'rose',
+                        'actor' => $actor,
+                        'stage' => $stage,
+                        'remarks' => $reason !== '' ? $reason : null,
+                        'timestamp_formatted' => $timestampFormatted,
+                        'timestamp_human' => $timestampHuman,
+                    ];
+                }
+
+                if ($log->action === 'monthly_report.evaluated') {
+                    return [
+                        'action' => $log->action,
+                        'label' => ! empty($newValues['batch']) ? 'Validated & Locked by PMO (Batch)' : 'Validated & Locked by PMO',
+                        'tone' => 'emerald',
+                        'actor' => $actor,
+                        'stage' => 'PMO',
+                        'remarks' => null,
+                        'timestamp_formatted' => $timestampFormatted,
+                        'timestamp_human' => $timestampHuman,
+                    ];
+                }
+
+                if ($log->action === 'monthly_report.head_approved') {
+                    return [
+                        'action' => $log->action,
+                        'label' => ! empty($newValues['batch']) ? 'Endorsed by Division Chief (Batch)' : 'Endorsed by Division Chief',
+                        'tone' => 'indigo',
+                        'actor' => $actor,
+                        'stage' => 'Division Chief',
+                        'remarks' => null,
+                        'timestamp_formatted' => $timestampFormatted,
+                        'timestamp_human' => $timestampHuman,
+                    ];
+                }
+
+                if ($log->action === 'monthly_report.submitted') {
+                    return [
+                        'action' => $log->action,
+                        'label' => ! empty($newValues['resubmitted']) ? 'Re-submitted to Division Chief' : 'Submitted to Division Chief',
+                        'tone' => 'amber',
+                        'actor' => $actor,
+                        'stage' => 'Encoder',
+                        'remarks' => null,
+                        'timestamp_formatted' => $timestampFormatted,
+                        'timestamp_human' => $timestampHuman,
+                    ];
+                }
+
+                return [
+                    'action' => $log->action,
+                    'label' => 'Draft Saved',
+                    'tone' => 'slate',
+                    'actor' => $actor,
+                    'stage' => 'Encoder',
+                    'remarks' => null,
+                    'timestamp_formatted' => $timestampFormatted,
+                    'timestamp_human' => $timestampHuman,
+                ];
+            })->values();
+
+            return [
+                'entries' => $entries,
+                'latest_return' => $entries->firstWhere('action', 'monthly_report.returned'),
+            ];
+        }
+
+        // Legacy fallback when a report record predates audit logging.
+        $fallback = collect();
+        if ($monthlyReport->status === 'returned' && trim((string) $monthlyReport->remarks) !== '') {
+            $rawRemarks = trim((string) $monthlyReport->remarks);
+            $stage = 'Reviewer';
+            if (preg_match('/^Returned by (PMO|Division Chief):/i', $rawRemarks, $matches) === 1) {
+                $stage = $matches[1];
+            }
+            $reason = trim((string) preg_replace('/^Returned by (PMO|Division Chief):\s*/i', '', $rawRemarks));
+            $fallback->push([
+                'action' => 'monthly_report.returned',
+                'label' => "Returned by {$stage}",
+                'tone' => 'rose',
+                'actor' => $stage,
+                'stage' => $stage,
+                'remarks' => $reason !== '' ? $reason : $rawRemarks,
+                'timestamp_formatted' => $monthlyReport->updated_at?->format('M d, Y g:i A') ?? '',
+                'timestamp_human' => $monthlyReport->updated_at?->diffForHumans() ?? '',
+                '_sort' => $monthlyReport->updated_at?->getTimestamp() ?? 0,
+            ]);
+        }
+        if ($monthlyReport->evaluated_at) {
+            $fallback->push([
+                'action' => 'monthly_report.evaluated',
+                'label' => 'Validated & Locked by PMO',
+                'tone' => 'emerald',
+                'actor' => $monthlyReport->evaluatedBy?->name ?? 'PMO Evaluator',
+                'stage' => 'PMO',
+                'remarks' => null,
+                'timestamp_formatted' => $monthlyReport->evaluated_at->format('M d, Y g:i A'),
+                'timestamp_human' => $monthlyReport->evaluated_at->diffForHumans(),
+                '_sort' => $monthlyReport->evaluated_at->getTimestamp(),
+            ]);
+        }
+        if ($monthlyReport->head_approved_at) {
+            $fallback->push([
+                'action' => 'monthly_report.head_approved',
+                'label' => 'Endorsed by Division Chief',
+                'tone' => 'indigo',
+                'actor' => $monthlyReport->headApprovedBy?->name ?? 'Division Chief',
+                'stage' => 'Division Chief',
+                'remarks' => null,
+                'timestamp_formatted' => $monthlyReport->head_approved_at->format('M d, Y g:i A'),
+                'timestamp_human' => $monthlyReport->head_approved_at->diffForHumans(),
+                '_sort' => $monthlyReport->head_approved_at->getTimestamp(),
+            ]);
+        }
+        if ($monthlyReport->submitted_at) {
+            $fallback->push([
+                'action' => 'monthly_report.submitted',
+                'label' => 'Submitted to Division Chief',
+                'tone' => 'amber',
+                'actor' => $monthlyReport->submittedBy?->name ?? 'Encoder',
+                'stage' => 'Encoder',
+                'remarks' => null,
+                'timestamp_formatted' => $monthlyReport->submitted_at->format('M d, Y g:i A'),
+                'timestamp_human' => $monthlyReport->submitted_at->diffForHumans(),
+                '_sort' => $monthlyReport->submitted_at->getTimestamp(),
+            ]);
+        }
+
+        $entries = $fallback
+            ->sortByDesc('_sort')
+            ->map(function (array $entry): array {
+                unset($entry['_sort']);
+
+                return $entry;
+            })
+            ->values();
+
+        return [
+            'entries' => $entries,
+            'latest_return' => $entries->firstWhere('action', 'monthly_report.returned'),
+        ];
     }
 }

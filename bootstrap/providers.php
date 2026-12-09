@@ -1,5 +1,5 @@
 <?php
-//providers.php
+#providers.php
 use App\Providers\AppServiceProvider;
 
 return [

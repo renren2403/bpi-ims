@@ -32,20 +32,48 @@
                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 uppercase tracking-wide border border-emerald-200/70">
                         {{ $monthName }} {{ $year }}
                     </span>
-                    @if ($selectedOu)
+                    @if ($isAllOperatingUnits ?? false)
                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 uppercase tracking-wide border border-slate-200">
-                            🏛️ {{ $selectedOu->name }} ({{ $selectedOu->code }})
+                            🌐 All Operating Units
                         </span>
-                    @endif
-                    @if ($selectedFundSource)
-                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800 uppercase tracking-wide border border-indigo-200">
-                            [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}
-                        </span>
-                    @endif
-                    @if ($approvedPlans->isNotEmpty())
-                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ $statusMeta[1] }}">
-                            {{ $statusMeta[0] }}
-                        </span>
+                        @if ($isConsolidatedFundSources ?? false)
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-700 text-white uppercase tracking-wide border border-indigo-700">
+                                BUREAU-WIDE CONSOLIDATED
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ ($consolidatedScopeSummary['evaluated_pairs'] ?? 0) >= max(1, (int) ($consolidatedScopeSummary['total_pairs'] ?? 0)) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">
+                                {{ $consolidatedScopeSummary['evaluated_pairs'] ?? 0 }}/{{ $consolidatedScopeSummary['total_pairs'] ?? 0 }} Validated
+                            </span>
+                        @elseif ($selectedFundSource)
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-700 text-white uppercase tracking-wide border border-indigo-700">
+                                [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }} (BANNER CONSOLIDATED)
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ ($consolidatedScopeSummary['evaluated_pairs'] ?? 0) >= max(1, (int) ($consolidatedScopeSummary['total_pairs'] ?? 0)) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">
+                                {{ $consolidatedScopeSummary['evaluated_pairs'] ?? 0 }}/{{ $consolidatedScopeSummary['total_pairs'] ?? 0 }} OUs Validated
+                            </span>
+                        @endif
+                    @else
+                        @if ($selectedOu)
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 uppercase tracking-wide border border-slate-200">
+                                🏛️ {{ $selectedOu->name }} ({{ $selectedOu->code }})
+                            </span>
+                        @endif
+                        @if ($isConsolidatedFundSources ?? false)
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-700 text-white uppercase tracking-wide border border-indigo-700">
+                                ALL FUNDING SOURCES (CONSOLIDATED)
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ ($fundSourceStatusSummary['evaluated'] ?? 0) >= max(1, (int) ($fundSourceStatusSummary['total'] ?? 0)) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">
+                                {{ $fundSourceStatusSummary['evaluated'] ?? 0 }}/{{ $fundSourceStatusSummary['total'] ?? 0 }} Validated
+                            </span>
+                        @elseif ($selectedFundSource)
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800 uppercase tracking-wide border border-indigo-200">
+                                [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}
+                            </span>
+                        @endif
+                        @if ($approvedPlans->isNotEmpty() && ! ($isConsolidatedFundSources ?? false))
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border uppercase tracking-wider {{ $statusMeta[1] }}">
+                                {{ $statusMeta[0] }}
+                            </span>
+                        @endif
                     @endif
                     @if ($isPeriodOpen)
                         <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -68,9 +96,9 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
-                @if ($approvedPlans->isNotEmpty() && $selectedOuId)
+                @if ($approvedPlans->isNotEmpty() && ($selectedOuId || ($isAllOperatingUnits ?? false)))
                     <div class="inline-flex rounded-xl shadow-2xs border border-slate-200 bg-white overflow-hidden text-xs">
-                        <a href="{{ route('monthly-reports.export.print', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
+                        <a href="{{ route('monthly-reports.export.print', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOuId, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSourceId ?? null])) }}"
                             target="_blank"
                             class="px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-bold transition inline-flex items-center gap-1.5 border-r border-slate-200/80 whitespace-nowrap"
                             title="Print Official Monthly Accomplishment Report">
@@ -80,14 +108,30 @@
                             </svg>
                             <span>Print</span>
                         </a>
-                        <a href="{{ route('monthly-reports.export.csv', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
-                            class="px-3 py-1.5 hover:bg-slate-50 text-emerald-700 font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap"
-                            title="Download CSV / Excel">
+                        <a href="{{ route('monthly-reports.export.csv', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOuId, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSourceId ?? null])) }}"
+                            class="px-3 py-1.5 hover:bg-slate-50 text-emerald-700 font-bold transition inline-flex items-center gap-1.5 border-r border-slate-200/80 whitespace-nowrap"
+                            title="Download CSV">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             <span>CSV</span>
+                        </a>
+                        <a href="{{ route('monthly-reports.export.xlsx', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOuId, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSourceId ?? null])) }}"
+                            class="px-3 py-1.5 hover:bg-emerald-50 text-emerald-800 font-extrabold transition inline-flex items-center gap-1 whitespace-nowrap border-r border-slate-200/80"
+                            title="Download Formatted Excel (.xlsx)">
+                            <span>Excel (.xlsx)</span>
+                        </a>
+                        <a id="btn-monthly-evidence-pack"
+                            href="{{ route('monthly-reports.export.evidence-pack', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOuId, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSourceId ?? null])) }}"
+                            class="px-3 py-1.5 hover:bg-amber-50 text-amber-800 font-extrabold transition inline-flex items-center gap-1.5 whitespace-nowrap"
+                            title="Download all attached MOV files and COA manifest as a .zip archive">
+                            <svg class="w-3.5 h-3.5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                            </svg>
+                            <span>Evidence Pack (.zip)</span>
+                            <span id="monthly-evidence-pack-count" class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">({{ $evidenceMovCount ?? 0 }})</span>
                         </a>
                     </div>
                 @endif
@@ -155,6 +199,51 @@
                         </button>
                     </form>
                 @endif
+
+                @if ($isAnyConsolidatedMode ?? false)
+                    @php
+                        $batchHeadCount = $isHead
+                            ? ($consolidatedScopePairs ?? collect())->filter(fn (array $pair): bool => $pair['report']?->status === 'submitted')->count()
+                            : 0;
+                        $batchPmoCount = $isPmoReviewer
+                            ? ($consolidatedScopePairs ?? collect())->filter(fn (array $pair): bool => in_array($pair['report']?->status, ['head_approved', 'submitted'], true))->count()
+                            : 0;
+                    @endphp
+                    @if ($batchHeadCount > 0)
+                        <form method="POST" action="{{ route('monthly-reports.batch-head-approve') }}" class="inline"
+                            data-confirm="Endorse all {{ $batchHeadCount }} submitted monthly report(s) in this view to PMO?"
+                            data-confirm-title="Batch Endorse Monthly Reports"
+                            data-confirm-button="Endorse All ({{ $batchHeadCount }})"
+                            data-confirm-tone="indigo">
+                            @csrf
+                            <input type="hidden" name="year" value="{{ $year }}">
+                            <input type="hidden" name="month" value="{{ $month }}">
+                            <input type="hidden" name="operating_unit_id" value="{{ $ouQueryParam ?? $selectedOuId }}">
+                            <input type="hidden" name="fund_source_id" value="{{ $fundSourceQueryParam ?? $selectedFundSourceId }}">
+                            <button type="submit"
+                                class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-xs transition whitespace-nowrap">
+                                Batch Endorse All ({{ $batchHeadCount }})
+                            </button>
+                        </form>
+                    @endif
+                    @if ($batchPmoCount > 0)
+                        <form method="POST" action="{{ route('monthly-reports.batch-evaluate') }}" class="inline"
+                            data-confirm="Certify and lock all {{ $batchPmoCount }} pending {{ $monthName }} {{ $year }} monthly report(s) in this view?"
+                            data-confirm-title="Batch Certify Monthly Reports"
+                            data-confirm-button="Certify All ({{ $batchPmoCount }})"
+                            data-confirm-tone="emerald">
+                            @csrf
+                            <input type="hidden" name="year" value="{{ $year }}">
+                            <input type="hidden" name="month" value="{{ $month }}">
+                            <input type="hidden" name="operating_unit_id" value="{{ $ouQueryParam ?? $selectedOuId }}">
+                            <input type="hidden" name="fund_source_id" value="{{ $fundSourceQueryParam ?? $selectedFundSourceId }}">
+                            <button type="submit"
+                                class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition whitespace-nowrap">
+                                Batch Certify All ({{ $batchPmoCount }})
+                            </button>
+                        </form>
+                    @endif
+                @endif
             </div>
         </div>
 
@@ -165,7 +254,7 @@
                     <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
                         <span class="px-2.5 text-[9.5px] font-black text-slate-400 uppercase tracking-wider">FY:</span>
                         @foreach ($availableYears as $y)
-                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $y, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
+                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $y, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? ($ouQueryParam ?? $selectedOuId) : null, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSourceId ?? null])) }}"
                                 class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition {{ $year === $y ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900' }}">
                                 {{ $y }}
                             </a>
@@ -178,8 +267,11 @@
                         @if ($isPmoOrExec)
                             <select name="operating_unit_id" onchange="this.form.submit()"
                                 class="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                                <option value="all" {{ ($isAllOperatingUnits ?? false) ? 'selected' : '' }}>
+                                    🌐 All Operating Units (Consolidated)
+                                </option>
                                 @foreach ($operatingUnits as $ou)
-                                    <option value="{{ $ou->id }}" {{ (int) $selectedOuId === (int) $ou->id ? 'selected' : '' }}>
+                                    <option value="{{ $ou->id }}" {{ (! ($isAllOperatingUnits ?? false) && (int) $selectedOuId === (int) $ou->id) ? 'selected' : '' }}>
                                         {{ $ou->name }} ({{ $ou->code }})
                                     </option>
                                 @endforeach
@@ -187,11 +279,23 @@
                         @endif
                         <select name="fund_source_id" onchange="this.form.submit()"
                             class="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 text-xs font-bold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
-                            @foreach ($fundSources as $fs)
-                                <option value="{{ $fs->id }}" {{ (int) $selectedFundSourceId === (int) $fs->id ? 'selected' : '' }}>
-                                    [{{ $fs->code }}] {{ $fs->name }}
+                            @if (($approvedFundSourceIds ?? collect())->count() > 1 || ($isConsolidatedFundSources ?? false))
+                                <option value="all" {{ ($isConsolidatedFundSources ?? false) ? 'selected' : '' }}>
+                                    {{ ($isAllOperatingUnits ?? false) ? 'All Funding Sources (Bureau-Wide Consolidated' : 'All Funding Sources (Consolidated' }} &mdash; {{ ($approvedFundSourceIds ?? collect())->count() }})
                                 </option>
-                            @endforeach
+                            @endif
+                            @forelse (($fundSourceStatusItems ?? collect()) as $fsStatus)
+                                @php $fs = $fsStatus['fund_source']; @endphp
+                                <option value="{{ $fs->id }}" {{ (! ($isConsolidatedFundSources ?? false) && (int) $selectedFundSourceId === (int) $fs->id) ? 'selected' : '' }}>
+                                    [{{ $fs->code }}] {{ $fs->name }} &mdash; {{ $fsStatus['label'] }}
+                                </option>
+                            @empty
+                                @foreach ($fundSources as $fs)
+                                    <option value="{{ $fs->id }}" {{ (! ($isConsolidatedFundSources ?? false) && (int) $selectedFundSourceId === (int) $fs->id) ? 'selected' : '' }}>
+                                        [{{ $fs->code }}] {{ $fs->name }}
+                                    </option>
+                                @endforeach
+                            @endforelse
                         </select>
                     </form>
                 </div>
@@ -204,6 +308,115 @@
                 @endif
             </div>
 
+            @if (($selectedOu || ($isAllOperatingUnits ?? false)) && ($approvedFundSourceIds ?? collect())->isNotEmpty() && ($fundSourceStatusItems ?? collect())->isNotEmpty())
+                <!-- Fund Source Status Pills -->
+                <div id="monthly-fund-source-pills" class="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[10.5px] font-black uppercase tracking-wider text-slate-500">
+                            @if ($isAllOperatingUnits ?? false)
+                                Banner / Funding Sources Across All OUs ({{ $monthName }} {{ $year }}):
+                            @else
+                                Fund Sources for {{ $selectedOu->code }} ({{ $monthName }} {{ $year }}):
+                            @endif
+                        </span>
+                        <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                {{ $fundSourceStatusSummary['evaluated'] ?? 0 }}/{{ $fundSourceStatusSummary['total'] ?? 0 }} Validated
+                            </span>
+                            @if (($fundSourceStatusSummary['pending_pmo'] ?? 0) > 0)
+                                <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {{ $fundSourceStatusSummary['pending_pmo'] }} For PMO
+                                </span>
+                            @endif
+                            @if (($fundSourceStatusSummary['pending_head'] ?? 0) > 0)
+                                <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                                    {{ $fundSourceStatusSummary['pending_head'] }} For Chief
+                                </span>
+                            @endif
+                            @if (($fundSourceStatusSummary['returned'] ?? 0) > 0)
+                                <span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                                    {{ $fundSourceStatusSummary['returned'] }} Returned
+                                </span>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        @if (($approvedFundSourceIds ?? collect())->count() > 1 || ($isConsolidatedFundSources ?? false))
+                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? ($ouQueryParam ?? $selectedOuId) : null, 'fund_source_id' => 'all'])) }}"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-extrabold transition {{ ($isConsolidatedFundSources ?? false) ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200' }}"
+                                title="View all approved Funding Sources consolidated into one read-only sheet">
+                                <span>{{ ($isAllOperatingUnits ?? false) ? '📊 Bureau-Wide (All OUs & Funds)' : '📊 All Funds (Consolidated)' }}</span>
+                                <span class="px-1.5 py-0.5 rounded-md text-[9.5px] font-black {{ ($isConsolidatedFundSources ?? false) ? 'bg-white/20 text-white' : 'bg-white text-indigo-700 border border-indigo-200' }}">
+                                    {{ $fundSourceStatusSummary['total'] ?? 0 }}
+                                </span>
+                            </a>
+                        @endif
+                        @foreach ($fundSourceStatusItems as $fsItem)
+                            @php
+                                $fsObj = $fsItem['fund_source'];
+                                $isActiveFs = ! ($isConsolidatedFundSources ?? false) && (int) $selectedFundSourceId === (int) $fsObj->id;
+                            @endphp
+                            <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? ($ouQueryParam ?? $selectedOuId) : null, 'fund_source_id' => $fsObj->id])) }}"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-extrabold transition {{ $isActiveFs ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200' }}"
+                                title="[{{ $fsObj->code }}] {{ $fsObj->name }} ({{ $fsItem['plan_count'] }} indicator(s))">
+                                <span class="w-2 h-2 rounded-full shrink-0 {{ $fsItem['dot_class'] }}"></span>
+                                <span>{{ $fsObj->code }}</span>
+                                <span class="px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold {{ $isActiveFs ? 'bg-white/15 text-slate-100 border border-white/20' : $fsItem['badge_class'].' border' }}">
+                                    {{ $fsItem['label'] }}
+                                </span>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
+            @if (! $isAnyConsolidatedMode && ($activeUnlock ?? null))
+                <div id="active-unlock-banner"
+                    class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-950 text-xs flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                    <div class="flex items-start gap-2.5 min-w-0">
+                        <span class="text-base shrink-0">🔓</span>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <p class="font-extrabold text-emerald-900">Active PMO Unlock Override</p>
+                                @if ($activeUnlock->expires_at)
+                                    <span id="activeUnlockCountdown"
+                                        data-expires-at="{{ $activeUnlock->expires_at->toIso8601String() }}"
+                                        class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
+                                        {{ $activeUnlock->expires_at->diffForHumans() }}
+                                    </span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
+                                        No expiration set
+                                    </span>
+                                @endif
+                            </div>
+                            <p class="font-medium text-emerald-900/90 mt-0.5">
+                                @if ($activeUnlock->expires_at)
+                                    Expires <strong>{{ $activeUnlock->expires_at->format('M d, Y g:i A') }}</strong> &bull;
+                                @endif
+                                Approved by <strong>{{ $activeUnlock->reviewedBy?->name ?? 'PMO Reviewer' }}</strong>
+                                @if ($activeUnlock->review_remarks)
+                                    &mdash; <span class="italic">{{ $activeUnlock->review_remarks }}</span>
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                    @if ($isPmoReviewer)
+                        <form method="POST" action="{{ route('unlock-requests.revoke', $activeUnlock) }}" class="shrink-0"
+                            data-confirm="Revoke this active unlock override early? Editing on this closed monthly sheet will immediately lock."
+                            data-confirm-title="Revoke Unlock Override"
+                            data-confirm-button="Revoke Early"
+                            data-confirm-tone="rose">
+                            @csrf
+                            <button type="submit"
+                                class="px-3 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-[11px] whitespace-nowrap transition">
+                                Revoke Early
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            @endif
+
             <!-- 12-Month Tabs -->
             <div class="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
                 @foreach ($months as $mNum => $mLabel)
@@ -211,10 +424,24 @@
                         $periodForMonth = $reportingPeriodsByMonth->get($mNum);
                         $mOpen = $periodForMonth && $periodForMonth->isCurrentlyOpen();
                         $mSelected = $month === $mNum;
+                        $monthStatus = $monthTabStatusByMonth[$mNum] ?? (($yearReportsByMonth ?? collect())->get($mNum)?->status);
+                        $monthReportDot = match ($monthStatus) {
+                            'evaluated' => ['bg-emerald-500', 'Validated & Locked'],
+                            'head_approved' => ['bg-indigo-500', 'Endorsed to PMO'],
+                            'submitted' => ['bg-amber-500', 'Submitted to Chief'],
+                            'returned' => ['bg-rose-500', 'Returned for Revision'],
+                            'draft' => ['bg-sky-500', 'Draft'],
+                            default => null,
+                        };
                     @endphp
-                    <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $mNum, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
+                    <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $mNum, 'operating_unit_id' => $isPmoOrExec ? ($ouQueryParam ?? $selectedOuId) : null, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSourceId ?? null])) }}"
                         class="px-2 py-1.5 rounded-xl border text-center transition flex flex-col items-center justify-center gap-0.5 {{ $mSelected ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : ($mOpen ? 'bg-emerald-50/70 text-emerald-900 border-emerald-300 hover:bg-emerald-100/70' : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100') }}">
-                        <span class="text-[11px] font-extrabold">{{ substr($mLabel, 0, 3) }}</span>
+                        <span class="inline-flex items-center gap-1 text-[11px] font-extrabold">
+                            <span>{{ substr($mLabel, 0, 3) }}</span>
+                            @if ($monthReportDot)
+                                <span class="w-1.5 h-1.5 rounded-full shrink-0 {{ $monthReportDot[0] }}" title="{{ $monthReportDot[1] }}"></span>
+                            @endif
+                        </span>
                         <span class="text-[9px] font-bold uppercase tracking-wider {{ $mSelected ? ($mOpen ? 'text-emerald-300' : 'text-slate-300') : ($mOpen ? 'text-emerald-700' : 'text-slate-400') }}">
                             {{ $mOpen ? '● Open' : ($periodForMonth ? ucfirst($periodForMonth->status) : 'Closed') }}
                         </span>
@@ -223,23 +450,183 @@
             </div>
         </div>
 
+        @if ($isPmoReviewer && (($pmoPendingQueue ?? collect())->isNotEmpty() || ($otherMonthPendingPmoCounts ?? collect())->isNotEmpty()))
+            @php
+                $readyForPmoCount = $pmoPendingQueue->where('status', 'head_approved')->count();
+                $awaitingChiefCount = $pmoPendingQueue->where('status', 'submitted')->count();
+            @endphp
+            <!-- PMO Validation Queue -->
+            <div id="pmo-validation-queue" class="bg-white p-3.5 rounded-xl border border-indigo-200/80 shadow-2xs space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-xs font-black text-slate-900 uppercase tracking-wider">
+                            PMO Validation Queue &mdash; {{ $monthName }} {{ $year }}
+                        </h3>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            {{ $readyForPmoCount }} Ready for PMO
+                        </span>
+                        @if ($awaitingChiefCount > 0)
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
+                                {{ $awaitingChiefCount }} Awaiting Chief
+                            </span>
+                        @endif
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                        @if ($otherMonthPendingPmoCounts->isNotEmpty())
+                            <div class="inline-flex flex-wrap items-center gap-1.5">
+                                <span class="text-[10.5px] font-bold text-slate-500">Other months ready:</span>
+                                @foreach ($otherMonthPendingPmoCounts as $otherM => $otherCount)
+                                    @php $otherMonthShort = substr($months[$otherM] ?? "M{$otherM}", 0, 3); @endphp
+                                    <a href="{{ route('monthly-reports.index', ['year' => $year, 'month' => $otherM]) }}"
+                                        class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-extrabold transition">
+                                        {{ $otherMonthShort }} ({{ $otherCount }})
+                                    </a>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        @if ($nextPendingPmoReport ?? null)
+                            <a href="{{ route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $nextPendingPmoReport->operating_unit_id, 'fund_source_id' => $nextPendingPmoReport->fund_source_id]) }}"
+                                class="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[11px] shadow-xs transition whitespace-nowrap">
+                                <span>Next Ready to Validate</span>
+                                <span>&rarr;</span>
+                            </a>
+                        @endif
+                    </div>
+                </div>
+
+                @if ($pmoPendingQueue->isNotEmpty())
+                    <div class="flex flex-wrap items-center gap-2">
+                        @foreach ($pmoPendingQueue as $qReport)
+                            @php
+                                $qOuCode = $qReport->operatingUnit?->code ?? 'OU';
+                                $qFsCode = $qReport->fundSource?->code ?? 'GAA';
+                                $isViewing = (int) $qReport->operating_unit_id === (int) $selectedOuId
+                                    && (int) $qReport->fund_source_id === (int) $selectedFundSourceId;
+                                $isReady = $qReport->status === 'head_approved';
+                            @endphp
+                            <a href="{{ route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $qReport->operating_unit_id, 'fund_source_id' => $qReport->fund_source_id]) }}"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition {{ $isViewing ? 'bg-indigo-50 border-indigo-500 ring-2 ring-indigo-500/20 text-indigo-950 shadow-2xs' : 'bg-slate-50/70 hover:bg-slate-100 border-slate-200 text-slate-800' }}">
+                                <span class="font-black">{{ $qOuCode }}</span>
+                                <span class="px-1.5 py-0.5 rounded-md text-[9.5px] font-black bg-white border border-slate-200 text-slate-700">
+                                    [{{ $qFsCode }}]
+                                </span>
+                                <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold border {{ $isReady ? 'bg-indigo-100 text-indigo-800 border-indigo-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">
+                                    {{ $isReady ? 'Ready for PMO' : 'With Chief' }}
+                                </span>
+                                @if ($isViewing)
+                                    <span class="px-1.5 py-0.5 rounded-md text-[9.5px] font-black bg-indigo-600 text-white">
+                                        Viewing
+                                    </span>
+                                @endif
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        @endif
+
         <!-- Status & Lock Banners -->
         @if ($approvedPlans->isEmpty())
             <div class="p-6 rounded-2xl bg-white border border-slate-200 text-center space-y-2 shadow-2xs">
                 <div class="text-2xl">📋</div>
                 <h3 class="text-sm font-extrabold text-slate-900">No Approved FY {{ $year }} BED-2 Baseline Found</h3>
                 <p class="text-xs text-slate-500 max-w-lg mx-auto">
-                    Monthly accomplishments can only be encoded once {{ $selectedOu?->name ?? 'this operating unit' }} has a PMO-approved BED-2 target baseline for FY {{ $year }}.
+                    Monthly accomplishments can only be encoded once {{ ($isAllOperatingUnits ?? false) ? 'covered operating units have' : (($selectedOu?->name ?? 'this operating unit').' has') }} a PMO-approved BED-2 target baseline for FY {{ $year }}.
                 </p>
                 <div class="pt-1">
-                    <a href="{{ route('bed2-plans.index', array_filter(['year' => $year, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $selectedFundSourceId ?? null])) }}"
+                    <a href="{{ route('bed2-plans.index', array_filter(['year' => $year, 'operating_unit_id' => $isPmoOrExec && ! ($isAllOperatingUnits ?? false) ? $selectedOuId : null, 'fund_source_id' => ! ($isConsolidatedFundSources ?? false) ? ($selectedFundSourceId ?? null) : null])) }}"
                         class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
                         Go to BED-2 Target Plans &rarr;
                     </a>
                 </div>
             </div>
         @else
-            @if (! $isPeriodOpen && ! $hasActiveUnlock)
+            @if ($isAllOperatingUnits ?? false)
+                <div id="consolidated-bureau-banner"
+                    class="p-3.5 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                    <div class="flex items-start gap-2.5">
+                        <span class="text-base shrink-0">🌐</span>
+                        <div>
+                            <p class="font-extrabold">
+                                @if ($isConsolidatedFundSources ?? false)
+                                    Bureau-Wide Consolidated View &mdash; All Operating Units &amp; All Funding Sources ({{ $monthName }} {{ $year }})
+                                @else
+                                    Banner Consolidated View &mdash; [{{ $selectedFundSource?->code ?? 'GAA' }}] {{ $selectedFundSource?->name ?? 'Regular / GAA' }} Across All Operating Units ({{ $monthName }} {{ $year }})
+                                @endif
+                            </p>
+                            <p class="font-medium text-indigo-800 mt-0.5">
+                                Showing {{ $approvedPlans->count() }} approved indicator(s) across {{ $consolidatedScopeSummary['operating_unit_count'] ?? 0 }} Operating Unit(s) and {{ $consolidatedScopeSummary['fund_source_count'] ?? 0 }} Funding Source(s) ({{ $consolidatedScopeSummary['evaluated_pairs'] ?? 0 }}/{{ $consolidatedScopeSummary['total_pairs'] ?? 0 }} Validated). This cross-unit consolidated IMS view is read-only &mdash; select an Operating Unit sheet below to encode, endorse, or validate.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            @elseif ($isConsolidatedFundSources ?? false)
+                <div id="consolidated-ou-banner"
+                    class="p-3.5 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                    <div class="flex items-start gap-2.5">
+                        <span class="text-base shrink-0">📊</span>
+                        <div>
+                            <p class="font-extrabold">
+                                Consolidated View &mdash; All Funding Sources for {{ $selectedOu?->name ?? 'Operating Unit' }} ({{ $monthName }} {{ $year }})
+                            </p>
+                            <p class="font-medium text-indigo-800 mt-0.5">
+                                Showing {{ $approvedPlans->count() }} approved indicator(s) across {{ $fundSourceStatusSummary['total'] ?? 0 }} Funding Source(s) ({{ $fundSourceStatusSummary['evaluated'] ?? 0 }}/{{ $fundSourceStatusSummary['total'] ?? 0 }} Validated). This consolidated sheet is read-only &mdash; select an individual Funding Source pill above to encode, endorse, or validate.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+            @if (! $isAnyConsolidatedMode && ($activeUnlock ?? null))
+                <div id="active-unlock-banner"
+                    class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-950 text-xs flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                    <div class="flex items-start gap-2.5 min-w-0">
+                        <span class="text-base shrink-0">🔓</span>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <p class="font-extrabold text-emerald-900">Active PMO Unlock Override</p>
+                                @if ($activeUnlock->expires_at)
+                                    <span id="activeUnlockCountdown"
+                                        data-expires-at="{{ $activeUnlock->expires_at->toIso8601String() }}"
+                                        class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
+                                        {{ $activeUnlock->expires_at->diffForHumans() }}
+                                    </span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
+                                        No expiration set
+                                    </span>
+                                @endif
+                            </div>
+                            <p class="font-medium text-emerald-900/90 mt-0.5">
+                                @if ($activeUnlock->expires_at)
+                                    Expires <strong>{{ $activeUnlock->expires_at->format('M d, Y g:i A') }}</strong> &bull;
+                                @endif
+                                Approved by <strong>{{ $activeUnlock->reviewedBy?->name ?? 'PMO Reviewer' }}</strong>
+                                @if ($activeUnlock->review_remarks)
+                                    &mdash; <span class="italic">{{ $activeUnlock->review_remarks }}</span>
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                    @if ($isPmoReviewer)
+                        <form method="POST" action="{{ route('unlock-requests.revoke', $activeUnlock) }}" class="shrink-0"
+                            data-confirm="Revoke this active unlock override early? Editing on this closed monthly sheet will immediately lock."
+                            data-confirm-title="Revoke Unlock Override"
+                            data-confirm-button="Revoke Early"
+                            data-confirm-tone="rose">
+                            @csrf
+                            <button type="submit"
+                                class="px-3 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-[11px] whitespace-nowrap transition">
+                                Revoke Early
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            @endif
+
+            @if (! $isPeriodOpen && ! $hasActiveUnlock && ! ($isAnyConsolidatedMode ?? false))
                 <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs">
                     <div class="flex items-center gap-2.5">
                         <span class="text-base shrink-0">🔒</span>
@@ -275,13 +662,184 @@
                 </div>
             @endif
 
-            @if ($monthlyReport && $monthlyReport->status === 'returned' && $monthlyReport->remarks)
+            @if (! $isAnyConsolidatedMode && ($activeUnlock ?? null))
+                <div id="active-unlock-banner"
+                    class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-950 text-xs flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                    <div class="flex items-start gap-2.5 min-w-0">
+                        <span class="text-base shrink-0">🔓</span>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <p class="font-extrabold text-emerald-900">Active PMO Unlock Override</p>
+                                @if ($activeUnlock->expires_at)
+                                    <span id="activeUnlockCountdown"
+                                        data-expires-at="{{ $activeUnlock->expires_at->toIso8601String() }}"
+                                        class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
+                                        {{ $activeUnlock->expires_at->diffForHumans() }}
+                                    </span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
+                                        No expiration set
+                                    </span>
+                                @endif
+                            </div>
+                            <p class="font-medium text-emerald-900/90 mt-0.5">
+                                @if ($activeUnlock->expires_at)
+                                    Expires <strong>{{ $activeUnlock->expires_at->format('M d, Y g:i A') }}</strong> &bull;
+                                @endif
+                                Approved by <strong>{{ $activeUnlock->reviewedBy?->name ?? 'PMO Reviewer' }}</strong>
+                                @if ($activeUnlock->review_remarks)
+                                    &mdash; <span class="italic">{{ $activeUnlock->review_remarks }}</span>
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                    @if ($isPmoReviewer)
+                        <form method="POST" action="{{ route('unlock-requests.revoke', $activeUnlock) }}" class="shrink-0"
+                            data-confirm="Revoke this active unlock override early? Editing on this closed monthly sheet will immediately lock."
+                            data-confirm-title="Revoke Unlock Override"
+                            data-confirm-button="Revoke Early"
+                            data-confirm-tone="rose">
+                            @csrf
+                            <button type="submit"
+                                class="px-3 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-[11px] whitespace-nowrap transition">
+                                Revoke Early
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            @endif
+
+            @if ($monthlyReport && $monthlyReport->status === 'returned' && ($latestReturnEntry || $monthlyReport->remarks))
                 <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-900 text-xs flex items-start gap-2.5 shadow-2xs">
                     <span class="text-base shrink-0">📝</span>
-                    <div>
-                        <p class="font-extrabold">Returned for Revision</p>
-                        <p class="font-medium mt-0.5">{{ $monthlyReport->remarks }}</p>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <p class="font-extrabold">Returned for Revision</p>
+                            @if ($latestReturnEntry)
+                                <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold">
+                                    {{ $latestReturnEntry['stage'] }} &bull; {{ $latestReturnEntry['actor'] }}@if (! empty($latestReturnEntry['timestamp_formatted'])) &bull; {{ $latestReturnEntry['timestamp_formatted'] }}@endif
+                                </span>
+                            @endif
+                        </div>
+                        <p class="font-medium mt-1 whitespace-pre-line">{{ $latestReturnEntry['remarks'] ?? $monthlyReport->remarks }}</p>
                     </div>
+                </div>
+            @endif
+
+            @if (! $isAnyConsolidatedMode && ($activeUnlock ?? null))
+                <div id="active-unlock-banner"
+                    class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-950 text-xs flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                    <div class="flex items-start gap-2.5 min-w-0">
+                        <span class="text-base shrink-0">🔓</span>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <p class="font-extrabold text-emerald-900">Active PMO Unlock Override</p>
+                                @if ($activeUnlock->expires_at)
+                                    <span id="activeUnlockCountdown"
+                                        data-expires-at="{{ $activeUnlock->expires_at->toIso8601String() }}"
+                                        class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
+                                        {{ $activeUnlock->expires_at->diffForHumans() }}
+                                    </span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
+                                        No expiration set
+                                    </span>
+                                @endif
+                            </div>
+                            <p class="font-medium text-emerald-900/90 mt-0.5">
+                                @if ($activeUnlock->expires_at)
+                                    Expires <strong>{{ $activeUnlock->expires_at->format('M d, Y g:i A') }}</strong> &bull;
+                                @endif
+                                Approved by <strong>{{ $activeUnlock->reviewedBy?->name ?? 'PMO Reviewer' }}</strong>
+                                @if ($activeUnlock->review_remarks)
+                                    &mdash; <span class="italic">{{ $activeUnlock->review_remarks }}</span>
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                    @if ($isPmoReviewer)
+                        <form method="POST" action="{{ route('unlock-requests.revoke', $activeUnlock) }}" class="shrink-0"
+                            data-confirm="Revoke this active unlock override early? Editing on this closed monthly sheet will immediately lock."
+                            data-confirm-title="Revoke Unlock Override"
+                            data-confirm-button="Revoke Early"
+                            data-confirm-tone="rose">
+                            @csrf
+                            <button type="submit"
+                                class="px-3 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-[11px] whitespace-nowrap transition">
+                                Revoke Early
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            @endif
+
+            @if (! $isAnyConsolidatedMode && $monthlyReport && $reportTimeline->isNotEmpty())
+                @php
+                    $latestTimelineEvent = $reportTimeline->first();
+                @endphp
+                <details id="monthly-report-timeline"
+                    @if ($monthlyReport->status === 'returned' || $latestReturnEntry !== null) open @endif
+                    class="group bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
+                    <summary class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none hover:bg-slate-50/70 transition text-xs list-none">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="text-slate-400 transition-transform group-open:rotate-90 text-[10px]">&#9654;</span>
+                            <span class="font-extrabold text-slate-800">Submission &amp; Return Timeline</span>
+                            <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                {{ $reportTimeline->count() }} {{ \Illuminate\Support\Str::plural('event', $reportTimeline->count()) }}
+                            </span>
+                            @if ($latestReturnEntry && $monthlyReport->status !== 'returned')
+                                <span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                    Returned Previously
+                                </span>
+                            @endif
+                        </div>
+                        <div class="flex items-center gap-2 text-[11px] text-slate-500">
+                            <span class="font-semibold text-slate-700">{{ $latestTimelineEvent['label'] }}</span>
+                            @if (! empty($latestTimelineEvent['timestamp_formatted']))
+                                <span>&bull; {{ $latestTimelineEvent['timestamp_formatted'] }}</span>
+                            @endif
+                        </div>
+                    </summary>
+                    <div class="px-4 pb-3.5 pt-2.5 border-t border-slate-100 space-y-2.5 bg-slate-50/40">
+                        @foreach ($reportTimeline as $entry)
+                            @php
+                                $toneStyles = match ($entry['tone'] ?? 'slate') {
+                                    'rose' => ['dot' => 'bg-rose-500 ring-rose-100', 'badge' => 'bg-rose-50 text-rose-800 border-rose-200'],
+                                    'emerald' => ['dot' => 'bg-emerald-500 ring-emerald-100', 'badge' => 'bg-emerald-50 text-emerald-800 border-emerald-200'],
+                                    'indigo' => ['dot' => 'bg-indigo-500 ring-indigo-100', 'badge' => 'bg-indigo-50 text-indigo-800 border-indigo-200'],
+                                    'amber' => ['dot' => 'bg-amber-500 ring-amber-100', 'badge' => 'bg-amber-50 text-amber-800 border-amber-200'],
+                                    default => ['dot' => 'bg-slate-400 ring-slate-100', 'badge' => 'bg-slate-100 text-slate-700 border-slate-200'],
+                                };
+                            @endphp
+                            <div class="relative pl-5 pb-2 last:pb-0 border-l-2 border-slate-200 ml-1.5">
+                                <span class="absolute -left-[6px] top-1 w-2.5 h-2.5 rounded-full ring-4 {{ $toneStyles['dot'] }}"></span>
+                                <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold {{ $toneStyles['badge'] }}">
+                                            {{ $entry['label'] }}
+                                        </span>
+                                        <span class="font-semibold text-slate-700">by {{ $entry['actor'] }}</span>
+                                    </div>
+                                    <span class="text-[10.5px] text-slate-500">
+                                        {{ $entry['timestamp_formatted'] }}@if (! empty($entry['timestamp_human'])) ({{ $entry['timestamp_human'] }})@endif
+                                    </span>
+                                </div>
+                                @if (! empty($entry['remarks']))
+                                    <div class="mt-1.5 p-2.5 rounded-lg bg-rose-50/90 border border-rose-200/80 text-[11px] text-rose-900 whitespace-pre-line">
+                                        <span class="font-bold">Return Remarks:</span> {{ $entry['remarks'] }}
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </details>
+            @endif
+
+            @if (session('mov_warning'))
+                <div id="monthly-mov-flash-warning"
+                    class="p-3.5 rounded-xl bg-amber-50 border border-amber-300/80 text-amber-950 text-xs flex items-center gap-2.5 shadow-2xs">
+                    <span class="text-sm shrink-0">📎</span>
+                    <p class="font-semibold">{{ session('mov_warning') }}</p>
                 </div>
             @endif
 
@@ -290,6 +848,24 @@
                 class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-900 text-xs flex items-center gap-2.5 shadow-2xs">
                 <span class="text-sm shrink-0">⚠️</span>
                 <p id="monthly-rca-warning-text" class="font-semibold"></p>
+            </div>
+
+            <!-- COA Missing-MOV Governance Banner -->
+            @php
+                $hasMissingMovOnLoad = ($movGateMode ?? 'warn') !== 'off' && (($missingMovSummary['count'] ?? 0) > 0);
+            @endphp
+            <div id="monthly-mov-warning-banner"
+                class="{{ $hasMissingMovOnLoad ? '' : 'hidden ' }}p-3.5 rounded-xl {{ ($movGateMode ?? 'warn') === 'strict' ? 'bg-rose-50 border-rose-200/80 text-rose-900' : 'bg-amber-50 border-amber-200/80 text-amber-900' }} border text-xs flex items-center gap-2.5 shadow-2xs">
+                <span class="text-sm shrink-0">📎</span>
+                <p id="monthly-mov-warning-text" class="font-semibold">
+                    @if ($hasMissingMovOnLoad)
+                        @if (($movGateMode ?? 'warn') === 'strict')
+                            <strong>COA Evidence Required (Strict Mode):</strong> {{ $missingMovSummary['count'] }} indicator row(s) reported accomplishments &gt; 0 with no attached MOV file. Attach at least 1 MOV per row before submitting.
+                        @else
+                            <strong>COA Evidence Notice:</strong> {{ $missingMovSummary['count'] }} indicator row(s) reported accomplishments &gt; 0 without an attached MOV file. Attach supporting proofs (PDF, image, document) to maintain COA audit readiness.
+                        @endif
+                    @endif
+                </p>
             </div>
 
             <!-- 3. Monthly Physical Accomplishment Matrix Table -->
@@ -349,6 +925,8 @@
 
                             <tbody class="divide-y divide-slate-100">
                                 @php
+                                    $currentFundSourceId = null;
+                                    $currentOuId = null;
                                     $currentCategory = null;
                                     $currentActivity = null;
                                     $currentSubProgram = null;
@@ -382,6 +960,97 @@
                                         $oldCorrection = old("items.{$rowIdx}.immediate_correction", $savedItem?->immediate_correction ?? '');
                                         $oldPreventative = old("items.{$rowIdx}.preventative_action", $savedItem?->preventative_action ?? '');
                                     @endphp
+
+                                    {{-- Funding Source Header (Consolidated Mode) --}}
+                                    @if (($isConsolidatedFundSources ?? false) && $currentFundSourceId !== $plan->fund_source_id)
+                                        @php
+                                            $currentFundSourceId = $plan->fund_source_id;
+                                            $currentOuId = null;
+                                            $currentCategory = null;
+                                            $currentActivity = null;
+                                            $currentSubProgram = null;
+                                            $currentSubGroup = null;
+                                            $sectionFs = $plan->fundSource;
+                                            $sectionReport = ($consolidatedReportsByFundSource ?? collect())->get($plan->fund_source_id);
+                                            [$fsBadgeLabel, $fsBadgeClasses] = match ($sectionReport?->status) {
+                                                'evaluated' => ['Validated', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                                                'head_approved' => ['For PMO', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                                                'submitted' => ['For Chief', 'bg-amber-50 text-amber-800 border-amber-200'],
+                                                'returned' => ['Returned', 'bg-rose-50 text-rose-700 border-rose-200'],
+                                                'draft' => ['Draft', 'bg-sky-50 text-sky-700 border-sky-200'],
+                                                default => ['Not Started', 'bg-slate-100 text-slate-600 border-slate-200'],
+                                            };
+                                        @endphp
+                                        <tr class="bg-indigo-50 border-t-2 border-b border-indigo-200 select-none">
+                                            <td colspan="14" class="py-2 px-3 border-l-4 border-l-indigo-700">
+                                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                                    <div class="flex items-center gap-2">
+                                                        <span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-700 text-white uppercase tracking-wider">
+                                                            [{{ $sectionFs?->code ?? 'GAA' }}]
+                                                        </span>
+                                                        <span class="font-black text-indigo-950 text-xs">
+                                                            {{ $sectionFs?->name ?? 'Regular / GAA' }}
+                                                        </span>
+                                                        @if (! ($isAllOperatingUnits ?? false))
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border {{ $fsBadgeClasses }}">
+                                                                {{ $fsBadgeLabel }}
+                                                            </span>
+                                                        @endif
+                                                    </div>
+                                                    @if ($isAllOperatingUnits ?? false)
+                                                        <a href="{{ route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => 'all', 'fund_source_id' => $plan->fund_source_id]) }}"
+                                                            class="text-[11px] font-extrabold text-indigo-700 hover:text-indigo-900 hover:underline whitespace-nowrap">
+                                                            Banner View &rarr;
+                                                        </a>
+                                                    @else
+                                                        <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $isPmoOrExec ? $selectedOuId : null, 'fund_source_id' => $plan->fund_source_id])) }}"
+                                                            class="text-[11px] font-extrabold text-indigo-700 hover:text-indigo-900 hover:underline whitespace-nowrap">
+                                                            Open Sheet &rarr;
+                                                        </a>
+                                                    @endif
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endif
+
+                                    {{-- Operating Unit Header (All-OU Consolidated Mode) --}}
+                                    @if (($isAllOperatingUnits ?? false) && $currentOuId !== $plan->operating_unit_id)
+                                        @php
+                                            $currentOuId = $plan->operating_unit_id;
+                                            $currentCategory = null;
+                                            $currentActivity = null;
+                                            $currentSubProgram = null;
+                                            $currentSubGroup = null;
+                                            $sectionOu = $plan->operatingUnit;
+                                            $ouSectionReport = ($consolidatedReportsByKey ?? collect())->get("{$plan->operating_unit_id}:{$plan->fund_source_id}");
+                                            [$ouBadgeLabel, $ouBadgeClasses] = match ($ouSectionReport?->status) {
+                                                'evaluated' => ['Validated', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                                                'head_approved' => ['For PMO', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                                                'submitted' => ['For Chief', 'bg-amber-50 text-amber-800 border-amber-200'],
+                                                'returned' => ['Returned', 'bg-rose-50 text-rose-700 border-rose-200'],
+                                                'draft' => ['Draft', 'bg-sky-50 text-sky-700 border-sky-200'],
+                                                default => ['Not Started', 'bg-slate-100 text-slate-600 border-slate-200'],
+                                            };
+                                        @endphp
+                                        <tr class="bg-emerald-50 border-t-2 border-b border-emerald-200 select-none">
+                                            <td colspan="14" class="py-1.5 px-3 border-l-4 border-l-emerald-700">
+                                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                                    <div class="flex items-center gap-2">
+                                                        <span class="font-black text-emerald-950 text-xs">
+                                                            🏛️ {{ $sectionOu?->name ?? 'Operating Unit' }} ({{ $sectionOu?->code ?? 'OU' }})
+                                                        </span>
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border {{ $ouBadgeClasses }}">
+                                                            {{ $ouBadgeLabel }}
+                                                        </span>
+                                                    </div>
+                                                    <a href="{{ route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $plan->operating_unit_id, 'fund_source_id' => $plan->fund_source_id]) }}"
+                                                        class="text-[11px] font-extrabold text-emerald-800 hover:text-emerald-950 hover:underline whitespace-nowrap">
+                                                        Open OU Sheet &rarr;
+                                                    </a>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endif
 
                                     {{-- Program Header --}}
                                     @if ($currentCategory !== $categoryTitle)
@@ -557,20 +1226,56 @@
                                         @endforeach
 
                                         <!-- Col 14: Means of Verification (MOV) -->
+                                        @php
+                                            $rowMovCount = (int) ($savedItem?->meansOfVerification?->count() ?? 0);
+                                            $rowMissingMov = ($movGateMode ?? 'warn') !== 'off' && $savedItem !== null && (float) $savedItem->actual > 0.0 && $rowMovCount === 0;
+                                        @endphp
                                         <td class="py-1.5 px-2 align-middle bg-slate-50/40" data-mov-cell="{{ $plan->id }}">
+                                            <div data-missing-mov-badge
+                                                class="{{ $rowMissingMov ? '' : 'hidden ' }}mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300/80 text-[10px] font-extrabold">
+                                                <span>⚠</span>
+                                                <span>Missing MOV</span>
+                                            </div>
                                             <div class="space-y-1" data-mov-list>
                                                 @foreach (($savedItem?->meansOfVerification ?? collect()) as $mov)
+                                                    @php
+                                                        $movPreviewKind = $mov->previewKind();
+                                                    @endphp
                                                     <div class="flex items-center justify-between gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px]" data-mov-item="{{ $mov->id }}">
-                                                        <a href="{{ route('monthly-reports.mov.download', $mov) }}"
-                                                            class="truncate max-w-[120px] font-semibold text-emerald-700 hover:underline"
-                                                            title="{{ $mov->file_name }}">
-                                                            📎 {{ $mov->file_name }}
-                                                        </a>
-                                                        @if ($allowDeleteMovBtn)
+                                                        @if ($movPreviewKind !== null)
                                                             <button type="button"
-                                                                onclick="deleteMovFile('{{ route('monthly-reports.mov.destroy', $mov) }}', this)"
-                                                                class="text-slate-400 hover:text-rose-600 font-bold leading-none shrink-0"
-                                                                title="Remove file">&times;</button>
+                                                                onclick="openMovPreviewFromEl(this)"
+                                                                data-preview-url="{{ route('monthly-reports.mov.preview', $mov) }}"
+                                                                data-download-url="{{ route('monthly-reports.mov.download', $mov) }}"
+                                                                data-file-name="{{ $mov->file_name }}"
+                                                                data-preview-kind="{{ $movPreviewKind }}"
+                                                                class="truncate max-w-[115px] text-left font-semibold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
+                                                                title="Preview {{ $mov->file_name }}">
+                                                                {{ $movPreviewKind === 'pdf' ? '📄' : '🖼️' }} {{ $mov->file_name }}
+                                                            </button>
+                                                            <div class="flex items-center gap-1 shrink-0">
+                                                                <a href="{{ route('monthly-reports.mov.download', $mov) }}"
+                                                                    class="text-slate-400 hover:text-emerald-700 font-bold leading-none"
+                                                                    title="Download {{ $mov->file_name }}">&#8681;</a>
+                                                                @if ($allowDeleteMovBtn)
+                                                                    <button type="button"
+                                                                        onclick="deleteMovFile('{{ route('monthly-reports.mov.destroy', $mov) }}', this)"
+                                                                        class="text-slate-400 hover:text-rose-600 font-bold leading-none shrink-0"
+                                                                        title="Remove file">&times;</button>
+                                                                @endif
+                                                            </div>
+                                                        @else
+                                                            <a href="{{ route('monthly-reports.mov.download', $mov) }}"
+                                                                class="truncate max-w-[120px] font-semibold text-emerald-700 hover:underline"
+                                                                title="Download {{ $mov->file_name }}">
+                                                                📎 {{ $mov->file_name }}
+                                                            </a>
+                                                            @if ($allowDeleteMovBtn)
+                                                                <button type="button"
+                                                                    onclick="deleteMovFile('{{ route('monthly-reports.mov.destroy', $mov) }}', this)"
+                                                                    class="text-slate-400 hover:text-rose-600 font-bold leading-none shrink-0"
+                                                                    title="Remove file">&times;</button>
+                                                            @endif
                                                         @endif
                                                     </div>
                                                 @endforeach
@@ -631,7 +1336,44 @@
         </div>
     @endif
 
+    <!-- Inline MOV Preview Modal -->
+    <div id="movPreviewModal"
+        onclick="if (event.target === this) closeMovPreviewModal()"
+        class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-5xl w-full h-[85vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="movPreviewKindBadge"
+                        class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase shrink-0">
+                        FILE
+                    </span>
+                    <h3 id="movPreviewTitle" class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">MOV Preview</h3>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <a id="movPreviewNewTabLink" href="#" target="_blank" rel="noopener noreferrer"
+                        class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-[11px] transition">
+                        Open in New Tab
+                    </a>
+                    <a id="movPreviewDownloadLink" href="#"
+                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition">
+                        Download
+                    </a>
+                    <button type="button" onclick="closeMovPreviewModal()"
+                        class="ml-1 text-slate-400 hover:text-slate-700 text-xl font-bold leading-none px-1"
+                        title="Close preview">&times;</button>
+                </div>
+            </div>
+            <div class="flex-1 bg-slate-100 overflow-auto flex items-center justify-center relative">
+                <div id="movPreviewLoading" class="text-xs font-semibold text-slate-500">Loading preview&hellip;</div>
+                <iframe id="movPreviewPdfFrame" class="hidden w-full h-full border-0 bg-white" title="MOV PDF Preview"></iframe>
+                <img id="movPreviewImage" class="hidden max-w-full max-h-full object-contain p-3" alt="MOV Image Preview">
+            </div>
+        </div>
+    </div>
+
     <script>
+        const movGateMode = @json($movGateMode ?? 'warn');
+
         function formatNumber(value) {
             return Number(value || 0).toLocaleString('en-US', {
                 minimumFractionDigits: 2,
@@ -652,7 +1394,7 @@
         }
 
         function recalculateMonthlyRow(row) {
-            if (!row) return { needsRca: false, missingRca: false, missingActual: false };
+            if (!row) return { needsRca: false, missingRca: false, missingActual: false, missingMov: false };
 
             const monthlyTarget = parseFloat(row.dataset.monthlyTarget || '0') || 0;
             const annualTarget = parseFloat(row.dataset.annualTarget || '0') || 0;
@@ -751,20 +1493,31 @@
                 }
             });
 
+            const movCell = row.querySelector('[data-mov-cell]');
+            const movCount = movCell ? movCell.querySelectorAll('[data-mov-item]').length : 0;
+            const missingMov = movGateMode !== 'off' && hasEnteredActual && monthlyActual > 0 && movCount === 0;
+            const missingMovBadge = movCell?.querySelector('[data-missing-mov-badge]');
+            if (missingMovBadge) {
+                missingMovBadge.classList.toggle('hidden', !missingMov);
+            }
+
             return {
                 needsRca,
                 missingRca,
                 missingActual: actualInput ? !hasEnteredActual : false,
+                missingMov,
             };
         }
 
         function refreshAllMonthlyRows() {
             const rows = document.querySelectorAll('.monthly-item-row');
             let missingRcaRows = 0;
+            let missingMovRows = 0;
 
             rows.forEach(row => {
                 const state = recalculateMonthlyRow(row);
                 if (state.missingRca) missingRcaRows++;
+                if (state.missingMov) missingMovRows++;
             });
 
             const banner = document.getElementById('monthly-rca-warning-banner');
@@ -778,7 +1531,30 @@
                 }
             }
 
+            const movBanner = document.getElementById('monthly-mov-warning-banner');
+            const movBannerText = document.getElementById('monthly-mov-warning-text');
+            if (movBanner && movBannerText) {
+                if (movGateMode !== 'off' && missingMovRows > 0) {
+                    if (movGateMode === 'strict') {
+                        movBannerText.innerHTML = `<strong>COA Evidence Required (Strict Mode):</strong> ${missingMovRows} indicator row(s) reported accomplishments &gt; 0 with no attached MOV file. Attach at least 1 MOV per row before submitting.`;
+                    } else {
+                        movBannerText.innerHTML = `<strong>COA Evidence Notice:</strong> ${missingMovRows} indicator row(s) reported accomplishments &gt; 0 without an attached MOV file. Attach supporting proofs (PDF, image, document) to maintain COA audit readiness.`;
+                    }
+                    movBanner.classList.remove('hidden');
+                } else {
+                    movBanner.classList.add('hidden');
+                }
+            }
+
             return missingRcaRows;
+        }
+
+        function updateMonthlyEvidencePackCount(delta) {
+            const countEl = document.getElementById('monthly-evidence-pack-count');
+            if (!countEl) return;
+            const current = parseInt((countEl.textContent || '0').replace(/[^\d]/g, ''), 10) || 0;
+            const next = Math.max(0, current + delta);
+            countEl.textContent = `(${next})`;
         }
 
         async function submitMonthlyReport(actionType) {
@@ -812,7 +1588,34 @@
                     return;
                 }
 
-                if (typeof window.appConfirm === 'function') {
+                const missingMovRows = rows.filter(r => recalculateMonthlyRow(r).missingMov);
+                if (movGateMode === 'strict' && missingMovRows.length > 0) {
+                    const label = missingMovRows[0].dataset.indicatorLabel || 'an indicator';
+                    missingMovRows[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (typeof window.appAlert === 'function') {
+                        window.appAlert(
+                            `COA Evidence is required in strict mode. Please attach at least one MOV file for "${label}" (${missingMovRows.length} indicator(s) missing proof).`,
+                            'MOV Evidence Required',
+                            'rose'
+                        );
+                    }
+                    return;
+                }
+
+                if (movGateMode === 'warn' && missingMovRows.length > 0 && typeof window.appConfirm === 'function') {
+                    const previewLabels = missingMovRows
+                        .slice(0, 3)
+                        .map(r => r.dataset.indicatorLabel || 'Indicator')
+                        .join(', ');
+                    const extra = missingMovRows.length > 3 ? ` and ${missingMovRows.length - 3} more` : '';
+                    const proceedWithoutMov = await window.appConfirm({
+                        title: 'Submit Without Full MOV Evidence?',
+                        message: `${missingMovRows.length} indicator(s) reported accomplishments > 0 without an attached MOV file (${previewLabels}${extra}). Submit to Division Chief anyway?`,
+                        confirmLabel: 'Submit Anyway',
+                        tone: 'amber',
+                    });
+                    if (!proceedWithoutMov) return;
+                } else if (typeof window.appConfirm === 'function') {
                     const ok = await window.appConfirm({
                         title: 'Submit Monthly Report',
                         message: 'Submit this {{ $monthName }} {{ $year }} Monthly Accomplishment Report to the Division Chief for review?',
@@ -840,6 +1643,82 @@
             modal.classList.add('hidden');
             modal.classList.remove('flex');
         }
+
+        function openMovPreviewFromEl(el) {
+            if (!el) return;
+            openMovPreviewModal(
+                el.dataset.previewUrl || '',
+                el.dataset.downloadUrl || '#',
+                el.dataset.fileName || 'MOV File',
+                el.dataset.previewKind || 'pdf'
+            );
+        }
+
+        function openMovPreviewModal(previewUrl, downloadUrl, fileName, kind) {
+            const modal = document.getElementById('movPreviewModal');
+            const title = document.getElementById('movPreviewTitle');
+            const badge = document.getElementById('movPreviewKindBadge');
+            const newTabLink = document.getElementById('movPreviewNewTabLink');
+            const downloadLink = document.getElementById('movPreviewDownloadLink');
+            const loading = document.getElementById('movPreviewLoading');
+            const pdfFrame = document.getElementById('movPreviewPdfFrame');
+            const imgEl = document.getElementById('movPreviewImage');
+            if (!modal || !previewUrl) return;
+
+            title.textContent = fileName || 'MOV Preview';
+            badge.textContent = kind === 'image' ? 'IMAGE' : 'PDF';
+            newTabLink.href = previewUrl;
+            downloadLink.href = downloadUrl || previewUrl;
+
+            pdfFrame.onload = null;
+            imgEl.onload = null;
+            pdfFrame.classList.add('hidden');
+            imgEl.classList.add('hidden');
+            loading.classList.remove('hidden');
+
+            if (kind === 'image') {
+                pdfFrame.src = 'about:blank';
+                imgEl.onload = () => {
+                    loading.classList.add('hidden');
+                    imgEl.classList.remove('hidden');
+                };
+                imgEl.src = previewUrl;
+            } else {
+                imgEl.removeAttribute('src');
+                pdfFrame.onload = () => {
+                    loading.classList.add('hidden');
+                    pdfFrame.classList.remove('hidden');
+                };
+                pdfFrame.src = previewUrl;
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeMovPreviewModal() {
+            const modal = document.getElementById('movPreviewModal');
+            const pdfFrame = document.getElementById('movPreviewPdfFrame');
+            const imgEl = document.getElementById('movPreviewImage');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            if (pdfFrame) {
+                pdfFrame.onload = null;
+                pdfFrame.src = 'about:blank';
+            }
+            if (imgEl) {
+                imgEl.onload = null;
+                imgEl.removeAttribute('src');
+            }
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeMovPreviewModal();
+                closeMonthlyReturnModal();
+            }
+        });
 
         async function uploadMovFile(input, bed2PlanId, year, month) {
             const file = input.files?.[0];
@@ -872,12 +1751,6 @@
                     row.className = 'flex items-center justify-between gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px]';
                     row.dataset.movItem = data.mov.id;
 
-                    const link = document.createElement('a');
-                    link.href = data.mov.download_url;
-                    link.className = 'truncate max-w-[120px] font-semibold text-emerald-700 hover:underline';
-                    link.title = data.mov.file_name;
-                    link.textContent = `📎 ${data.mov.file_name}`;
-
                     const delBtn = document.createElement('button');
                     delBtn.type = 'button';
                     delBtn.className = 'text-slate-400 hover:text-rose-600 font-bold leading-none shrink-0';
@@ -885,9 +1758,47 @@
                     delBtn.textContent = '×';
                     delBtn.onclick = () => deleteMovFile(data.mov.delete_url, delBtn);
 
-                    row.appendChild(link);
-                    row.appendChild(delBtn);
+                    if (data.mov.is_previewable && data.mov.preview_url) {
+                        const previewBtn = document.createElement('button');
+                        previewBtn.type = 'button';
+                        previewBtn.className = 'truncate max-w-[115px] text-left font-semibold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer';
+                        previewBtn.title = `Preview ${data.mov.file_name}`;
+                        const icon = data.mov.preview_kind === 'pdf' ? '📄' : '🖼️';
+                        previewBtn.textContent = `${icon} ${data.mov.file_name}`;
+                        previewBtn.onclick = () => openMovPreviewModal(
+                            data.mov.preview_url,
+                            data.mov.download_url,
+                            data.mov.file_name,
+                            data.mov.preview_kind
+                        );
+
+                        const actions = document.createElement('div');
+                        actions.className = 'flex items-center gap-1 shrink-0';
+
+                        const dlLink = document.createElement('a');
+                        dlLink.href = data.mov.download_url;
+                        dlLink.className = 'text-slate-400 hover:text-emerald-700 font-bold leading-none';
+                        dlLink.title = `Download ${data.mov.file_name}`;
+                        dlLink.innerHTML = '&#8681;';
+
+                        actions.appendChild(dlLink);
+                        actions.appendChild(delBtn);
+                        row.appendChild(previewBtn);
+                        row.appendChild(actions);
+                    } else {
+                        const link = document.createElement('a');
+                        link.href = data.mov.download_url;
+                        link.className = 'truncate max-w-[120px] font-semibold text-emerald-700 hover:underline';
+                        link.title = `Download ${data.mov.file_name}`;
+                        link.textContent = `📎 ${data.mov.file_name}`;
+
+                        row.appendChild(link);
+                        row.appendChild(delBtn);
+                    }
+
                     list.appendChild(row);
+                    updateMonthlyEvidencePackCount(1);
+                    refreshAllMonthlyRows();
                 }
             } catch (err) {
                 if (typeof window.appAlert === 'function') {
@@ -912,6 +1823,8 @@
                     throw new Error(data.message || 'Could not delete MOV file.');
                 }
                 btn.closest('[data-mov-item]')?.remove();
+                updateMonthlyEvidencePackCount(-1);
+                refreshAllMonthlyRows();
             } catch (err) {
                 if (typeof window.appAlert === 'function') {
                     window.appAlert(err.message || 'Could not remove MOV file.', 'Error', 'rose');
@@ -919,7 +1832,32 @@
             }
         }
 
-        document.addEventListener('DOMContentLoaded', refreshAllMonthlyRows);
+        function refreshUnlockCountdown() {
+            const el = document.getElementById('activeUnlockCountdown');
+            if (!el || !el.dataset.expiresAt) return;
+            const expiresMs = Date.parse(el.dataset.expiresAt);
+            if (Number.isNaN(expiresMs)) return;
+            const diffSec = Math.floor((expiresMs - Date.now()) / 1000);
+            if (diffSec <= 0) {
+                el.textContent = 'Expired — reload to lock';
+                el.className = 'px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black';
+                return;
+            }
+            const days = Math.floor(diffSec / 86400);
+            const hours = Math.floor((diffSec % 86400) / 3600);
+            const mins = Math.floor((diffSec % 3600) / 60);
+            const parts = [];
+            if (days > 0) parts.push(`${days}d`);
+            if (hours > 0 || days > 0) parts.push(`${hours}h`);
+            parts.push(`${mins}m left`);
+            el.textContent = parts.join(' ');
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            refreshAllMonthlyRows();
+            refreshUnlockCountdown();
+            setInterval(refreshUnlockCountdown, 60000);
+        });
         document.addEventListener('input', function(e) {
             if (e.target.closest('.monthly-item-row')) {
                 refreshAllMonthlyRows();

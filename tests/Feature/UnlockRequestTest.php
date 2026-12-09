@@ -219,4 +219,112 @@ class UnlockRequestTest extends TestCase
             ])
             ->assertSessionHas('error');
     }
+
+    public function test_active_unlock_displays_countdown_banner_and_pmo_can_revoke_early(): void
+    {
+        $unit = OperatingUnit::factory()->create();
+        $encoder = $this->createUserWithRole('encoder', ['operating_unit_id' => $unit->id]);
+        $head = $this->createUserWithRole('ou-head', ['operating_unit_id' => $unit->id]);
+        $evaluator = $this->createUserWithRole('evaluator', ['name' => 'Paula PMO']);
+        $executive = $this->createUserWithRole('higher-up');
+
+        $plan = Bed2Plan::factory()->approved()->create([
+            'operating_unit_id' => $unit->id,
+            'year' => 2026,
+            'annual_target' => 10,
+            'q1_target' => 10, 'q2_target' => 0, 'q3_target' => 0, 'q4_target' => 0,
+            'm1_target' => 10, 'm2_target' => 0, 'm3_target' => 0,
+            'm4_target' => 0, 'm5_target' => 0, 'm6_target' => 0,
+            'm7_target' => 0, 'm8_target' => 0, 'm9_target' => 0,
+            'm10_target' => 0, 'm11_target' => 0, 'm12_target' => 0,
+        ]);
+
+        ReportingPeriod::create([
+            'year' => 2026,
+            'month' => 1,
+            'name' => 'January 2026',
+            'window_start' => now()->subDays(20),
+            'window_end' => now()->subDays(10),
+            'is_active' => false,
+            'status' => 'closed',
+        ]);
+
+        $this->actingAs($encoder)
+            ->post(route('unlock-requests.store'), [
+                'year' => 2026,
+                'month' => 1,
+                'reason' => 'Re-encode verified tally.',
+            ])
+            ->assertSessionHas('status');
+
+        $unlock = UnlockRequest::firstOrFail();
+
+        $this->actingAs($evaluator)
+            ->post(route('unlock-requests.approve', $unlock), [
+                'duration_hours' => 24,
+                'review_remarks' => '24h urgent correction window.',
+            ])
+            ->assertSessionHas('status');
+
+        $unlock->refresh();
+
+        // Monthly report displays active unlock countdown banner and expiry metadata
+        $this->actingAs($encoder)
+            ->get(route('monthly-reports.index', ['year' => 2026, 'month' => 1]))
+            ->assertOk()
+            ->assertSee('id="active-unlock-banner"', false)
+            ->assertSee('Active PMO Unlock Override')
+            ->assertSee('activeUnlockCountdown')
+            ->assertSee($unlock->expires_at->format('M d, Y g:i A'))
+            ->assertSee('Paula PMO');
+
+        // Unlock requests ledger displays Revoke Early button for PMO
+        $this->actingAs($evaluator)
+            ->get(route('unlock-requests.index'))
+            ->assertOk()
+            ->assertSee('Revoke Early');
+
+        // Non-PMO roles are blocked from revoking unlock access
+        $this->actingAs($encoder)->post(route('unlock-requests.revoke', $unlock))->assertForbidden();
+        $this->actingAs($head)->post(route('unlock-requests.revoke', $unlock))->assertForbidden();
+        $this->actingAs($executive)->post(route('unlock-requests.revoke', $unlock))->assertForbidden();
+
+        // PMO revokes unlock early -> period immediately re-locks
+        $this->actingAs($evaluator)
+            ->post(route('unlock-requests.revoke', $unlock), [
+                'review_remarks' => 'Corrections completed early.',
+            ])
+            ->assertSessionHas('status');
+
+        $unlock->refresh();
+        $this->assertTrue($unlock->expires_at->isPast());
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'unlock_request.revoked',
+            'auditable_type' => UnlockRequest::class,
+            'auditable_id' => $unlock->id,
+        ]);
+
+        $this->actingAs($encoder)
+            ->get(route('monthly-reports.index', ['year' => 2026, 'month' => 1]))
+            ->assertOk()
+            ->assertDontSee('id="active-unlock-banner"', false)
+            ->assertSee('Reporting Period Locked');
+
+        $this->actingAs($evaluator)
+            ->get(route('unlock-requests.index'))
+            ->assertOk()
+            ->assertSee('Approved (Expired)');
+
+        $this->actingAs($encoder)
+            ->post(route('monthly-reports.save'), [
+                'year' => 2026,
+                'month' => 1,
+                'action' => 'draft',
+                'items' => [
+                    ['bed2_plan_id' => $plan->id, 'actual' => 10],
+                ],
+            ])
+            ->assertSessionHas('error');
+    }
 }

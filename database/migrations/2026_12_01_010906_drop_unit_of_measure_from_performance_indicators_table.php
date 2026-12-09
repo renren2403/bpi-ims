@@ -1,5 +1,5 @@
 <?php
-
+#drop_unit_of_measure_from_performance_indicators_table.php
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;

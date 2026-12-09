@@ -1,5 +1,5 @@
 <?php
-
+#Bed2DraftComment.php
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;

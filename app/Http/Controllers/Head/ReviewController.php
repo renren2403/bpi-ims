@@ -1,8 +1,9 @@
 <?php
-
+#ReviewController.php
 namespace App\Http\Controllers\Head;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
 use App\Models\Bed2PlanComment;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Throwable;
 
 class ReviewController extends Controller
 {
@@ -264,6 +266,16 @@ class ReviewController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
+        $existing = Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
+            ->where('cell_key', $validated['cell_key'])
+            ->first();
+        $oldValues = $existing ? [
+            'bed2_plan_id' => $bed2Plan->id,
+            'cell_key' => $existing->cell_key,
+            'cell_label' => $existing->cellLabel(),
+            'comment' => $existing->comment,
+        ] : null;
+
         $comment = Bed2PlanComment::updateOrCreate(
             [
                 'bed2_plan_id' => $bed2Plan->id,
@@ -275,6 +287,23 @@ class ReviewController extends Controller
             ]
         );
         $comment->load('user');
+
+        try {
+            AuditLog::record(
+                action: 'bed2.comment_saved',
+                auditable: $comment,
+                oldValues: $oldValues,
+                newValues: [
+                    'bed2_plan_id' => $bed2Plan->id,
+                    'cell_key' => $comment->cell_key,
+                    'cell_label' => $comment->cellLabel(),
+                    'comment' => $comment->comment,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return response()->json([
             'success' => true,
@@ -301,9 +330,30 @@ class ReviewController extends Controller
             return response()->json(['success' => false, 'message' => 'Invalid cell key.'], 422);
         }
 
-        Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
+        $existing = Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
             ->where('cell_key', $cellKey)
-            ->delete();
+            ->first();
+
+        if ($existing !== null) {
+            $oldValues = [
+                'bed2_plan_id' => $bed2Plan->id,
+                'cell_key' => $existing->cell_key,
+                'cell_label' => $existing->cellLabel(),
+                'comment' => $existing->comment,
+            ];
+            $existing->delete();
+
+            try {
+                AuditLog::record(
+                    action: 'bed2.comment_deleted',
+                    auditable: $existing,
+                    oldValues: $oldValues,
+                    request: request()
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
 
         return response()->json(['success' => true]);
     }
@@ -329,6 +379,17 @@ class ReviewController extends Controller
         /** @var User $user */
         $user = Auth::user();
 
+        $existing = Bed2DraftComment::where('operating_unit_id', $ouId)
+            ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
+            ->first();
+        $oldValues = $existing ? [
+            'operating_unit_id' => $ouId,
+            'year' => $year,
+            'fund_source_id' => $fundSourceId,
+            'comment' => $existing->comment,
+        ] : null;
+
         $overallComment = Bed2DraftComment::updateOrCreate(
             [
                 'operating_unit_id' => $ouId,
@@ -341,6 +402,23 @@ class ReviewController extends Controller
             ]
         );
         $overallComment->load('user');
+
+        try {
+            AuditLog::record(
+                action: 'bed2.overall_comment_saved',
+                auditable: $overallComment,
+                oldValues: $oldValues,
+                newValues: [
+                    'operating_unit_id' => $ouId,
+                    'year' => $year,
+                    'fund_source_id' => $fundSourceId,
+                    'comment' => $overallComment->comment,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return response()->json([
             'success' => true,
@@ -368,16 +446,39 @@ class ReviewController extends Controller
 
         $fundSourceId = FundSource::resolveId($request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null);
 
-        Bed2DraftComment::where('operating_unit_id', $ouId)
+        $existing = Bed2DraftComment::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('fund_source_id', $fundSourceId)
-            ->delete();
+            ->first();
 
-        Bed2Plan::where('operating_unit_id', $ouId)
+        if ($existing !== null) {
+            $existing->delete();
+        }
+
+        $clearedRemarksCount = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('fund_source_id', $fundSourceId)
             ->where('remarks', 'like', 'Returned by Division Chief:%')
             ->update(['remarks' => null]);
+
+        if ($existing !== null || $clearedRemarksCount > 0) {
+            try {
+                AuditLog::record(
+                    action: 'bed2.overall_comment_deleted',
+                    auditable: $existing,
+                    oldValues: [
+                        'operating_unit_id' => $ouId,
+                        'year' => $year,
+                        'fund_source_id' => $fundSourceId,
+                        'comment' => $existing?->comment,
+                        'cleared_return_remarks' => $clearedRemarksCount,
+                    ],
+                    request: $request
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
 
         return response()->json(['success' => true]);
     }

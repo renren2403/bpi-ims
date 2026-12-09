@@ -1,5 +1,5 @@
 <?php
-
+#UnlockRequestController.php
 namespace App\Http\Controllers;
 
 use App\Mail\WorkflowAlertMail;
@@ -346,6 +346,55 @@ class UnlockRequestController extends Controller
         return back()->with('status', 'Unlock request declined.');
     }
 
+    /**
+     * PMO revokes an active approved unlock override early to immediately re-lock the period.
+     */
+    public function revoke(Request $request, UnlockRequest $unlockRequest): RedirectResponse
+    {
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        if ($currentUser->hasRole('higher-up') || ! $this->canReviewUnlockRequests($currentUser)) {
+            abort(403, 'Only PMO Evaluators or Administrators can revoke unlock access.');
+        }
+
+        if ($unlockRequest->status !== 'approved' || ($unlockRequest->expires_at !== null && $unlockRequest->expires_at->isPast())) {
+            return back()->with('error', 'Only active approved unlock overrides can be revoked early.');
+        }
+
+        $validated = $request->validate([
+            'review_remarks' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $note = trim((string) ($validated['review_remarks'] ?? ''));
+        $revokedAt = now()->subSecond();
+        $revokedText = "Revoked early by {$currentUser->name}".($note !== '' ? ": {$note}" : '.');
+        $existingRemarks = trim((string) $unlockRequest->review_remarks);
+
+        $unlockRequest->update([
+            'expires_at' => $revokedAt,
+            'reviewed_by' => $currentUser->id,
+            'reviewed_at' => now(),
+            'review_remarks' => $existingRemarks !== '' ? "{$existingRemarks} | {$revokedText}" : $revokedText,
+        ]);
+
+        try {
+            AuditLog::record(
+                action: 'unlock_request.revoked',
+                auditable: $unlockRequest,
+                newValues: [
+                    'expires_at' => $revokedAt->toDateTimeString(),
+                    'revoked_by' => $currentUser->id,
+                    'note' => $note !== '' ? $note : null,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return back()->with('status', 'Unlock override revoked early. The closed monthly sheet is now re-locked.');
+    }
+
     private function canReviewUnlockRequests(User $user): bool
     {
         return $user->hasAnyRole(['superadmin', 'admin', 'evaluator'])
@@ -357,7 +406,7 @@ class UnlockRequestController extends Controller
      */
     private function notifyUnlockWorkflowEvent(string $event, UnlockRequest $unlockRequest, User $actor): void
     {
-        $unlockRequest->loadMissing(['operatingUnit', 'requestedBy', 'monthlyReport']);
+        $unlockRequest->loadMissing(['operatingUnit', 'requestedBy', 'monthlyReport.fundSource']);
         $unit = $unlockRequest->operatingUnit;
         $report = $unlockRequest->monthlyReport;
         if (! $unit || ! $report) {
@@ -368,9 +417,13 @@ class UnlockRequestController extends Controller
         $unitLabel = "{$unit->name} ({$unitCode})";
         $monthName = self::MONTHS[(int) $report->month] ?? "Month {$report->month}";
         $periodLabel = "{$monthName} {$report->year}";
+        $fundSourceLabel = $report->fundSource
+            ? "[{$report->fundSource->code}] {$report->fundSource->name}"
+            : FundSource::DEFAULT_CODE;
 
         $details = [
             'Operating Unit' => $unitLabel,
+            'Funding Source' => $fundSourceLabel,
             'Reporting Cycle' => $periodLabel,
         ];
 
@@ -416,7 +469,12 @@ class UnlockRequestController extends Controller
                     details: $details,
                     closingText: 'Please complete and re-submit your updates before the temporary unlock window expires.',
                     actionLabel: 'Open Monthly Report',
-                    actionUrl: route('monthly-reports.index', ['year' => $report->year, 'month' => $report->month, 'operating_unit_id' => $unit->id]),
+                    actionUrl: route('monthly-reports.index', array_filter([
+                        'year' => $report->year,
+                        'month' => $report->month,
+                        'operating_unit_id' => $unit->id,
+                        'fund_source_id' => $report->fund_source_id,
+                    ])),
                     eventKey: 'unlock.approved'
                 )
             );

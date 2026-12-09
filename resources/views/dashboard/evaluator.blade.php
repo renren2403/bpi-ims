@@ -68,6 +68,11 @@
             </div>
         </div>
 
+        @include('dashboard.partials._analytics-control-bar', [
+            'routeName' => 'evaluator.dashboard',
+            'barTitle' => 'Evaluator Data Control Bar',
+        ])
+
         <!-- Metric Tiles -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
@@ -411,7 +416,12 @@
                             <tr class="hover:bg-slate-50/60 transition">
                                 <td class="p-4">
                                     <div class="font-extrabold text-slate-900">{{ $monthly->operatingUnit->name ?? 'Operating Unit' }}</div>
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">{{ $monthly->operatingUnit->code ?? 'OU' }}</span>
+                                    <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">{{ $monthly->operatingUnit->code ?? 'OU' }}</span>
+                                        @if ($monthly->fundSource)
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">{{ $monthly->fundSource->code }}</span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="p-4 font-bold text-slate-800">
                                     {{ \Carbon\Carbon::create()->month((int) $monthly->month)->format('F') }} {{ $monthly->year }}
@@ -434,7 +444,7 @@
                                     @endif
                                 </td>
                                 <td class="p-4 text-right">
-                                    <a href="{{ route('monthly-reports.index', ['year' => $monthly->year, 'month' => $monthly->month, 'operating_unit_id' => $monthly->operating_unit_id]) }}"
+                                    <a href="{{ route('monthly-reports.index', array_filter(['year' => $monthly->year, 'month' => $monthly->month, 'operating_unit_id' => $monthly->operating_unit_id, 'fund_source_id' => $monthly->fund_source_id])) }}"
                                         class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] transition">
                                         Validate &rarr;
                                     </a>
@@ -454,6 +464,9 @@
 
         <!-- 14-OU x 12-Month Compliance Grid -->
         @include('dashboard.partials._ou-compliance-grid')
+
+        <!-- Executive & Evaluator Visual Analytics Charts -->
+        @include('dashboard.partials._analytics-charts')
 
         <!-- Bureau-Wide Monthly Physical Rollup & RCA Summary -->
         @include('dashboard.partials._bureau-monthly-rollup')

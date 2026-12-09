@@ -1,5 +1,5 @@
 <?php
-
+#permission.php
 use App\Models\Permission;
 use App\Models\Role;
 use Spatie\Permission\DefaultTeamResolver;

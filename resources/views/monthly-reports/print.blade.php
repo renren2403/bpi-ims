@@ -4,12 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Monthly Physical Accomplishment Report - {{ $monthName }} {{ $year }} ({{ $selectedOu->code }})</title>
-    <link rel="icon" type="image/png" href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <title>Monthly Physical Accomplishment Report - {{ $monthName }} {{ $year }} ({{ ($isAllOperatingUnits ?? false) ? 'ALL-OUs' : $selectedOu->code }})</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    @vite(['resources/css/app.css'])
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -38,19 +35,37 @@
 <body class="bg-slate-100 text-slate-900 min-h-screen py-6 px-4 antialiased">
     <div class="no-print max-w-[1400px] mx-auto mb-5 flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <div class="flex items-center gap-3">
-            <a href="{{ route('monthly-reports.index', ['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOu->id]) }}"
+            <a href="{{ route('monthly-reports.index', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOu?->id, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSource?->id])) }}"
                 class="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition">
                 &larr; Back to Monthly Sheet
             </a>
             <div>
                 <p class="text-xs font-extrabold text-slate-900">Official Monthly Accomplishment Print Preview</p>
-                <p class="text-[10.5px] text-slate-400">{{ $selectedOu->name }} &bull; {{ $monthName }} {{ $year }}</p>
+                <p class="text-[10.5px] text-slate-400">
+                    {{ ($isAllOperatingUnits ?? false) ? 'All Operating Units' : $selectedOu->name }}
+                    @if ($isAllOperatingUnits ?? false)
+                        @if ($isConsolidatedFundSources ?? false)
+                            &bull; All Funding Sources (Bureau-Wide Consolidated)
+                        @elseif (! empty($selectedFundSource))
+                            &bull; [{{ $selectedFundSource->code }}] Banner Consolidated
+                        @endif
+                    @elseif ($isConsolidatedFundSources ?? false)
+                        &bull; All Funding Sources (Consolidated)
+                    @elseif (! empty($selectedFundSource))
+                        &bull; {{ $selectedFundSource->code }}
+                    @endif
+                    &bull; {{ $monthName }} {{ $year }}
+                </p>
             </div>
         </div>
         <div class="flex items-center gap-2">
-            <a href="{{ route('monthly-reports.export.csv', ['year' => $year, 'month' => $month, 'operating_unit_id' => $selectedOu->id]) }}"
+            <a href="{{ route('monthly-reports.export.csv', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOu?->id, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSource?->id])) }}"
                 class="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl shadow-xs transition">
                 Download CSV
+            </a>
+            <a href="{{ route('monthly-reports.export.xlsx', array_filter(['year' => $year, 'month' => $month, 'operating_unit_id' => $ouQueryParam ?? $selectedOu?->id, 'fund_source_id' => $fundSourceQueryParam ?? $selectedFundSource?->id])) }}"
+                class="px-4 py-2 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold rounded-xl shadow-xs transition">
+                Download Excel (.xlsx)
             </a>
             <button type="button" onclick="window.print()"
                 class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl shadow-sm transition">
@@ -63,7 +78,7 @@
         <!-- Header -->
         <div class="border-b-2 border-slate-900 pb-3 mb-4 flex items-center justify-between gap-4">
             <div class="flex items-center gap-3">
-                <img src="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png" alt="BPI Logo" class="w-12 h-12 object-contain">
+                <img src="{{ asset('images/bpi-logo.png') }}" alt="BPI Logo" class="w-12 h-12 object-contain">
                 <div>
                     <p class="text-[10px] font-bold uppercase tracking-widest text-slate-500">Department of Agriculture</p>
                     <h1 class="text-base font-black text-slate-900 uppercase">Bureau of Plant Industry</h1>
@@ -71,14 +86,45 @@
                 </div>
             </div>
             <div class="text-right text-xs">
-                <p class="font-extrabold text-slate-900">{{ $selectedOu->name }} ({{ $selectedOu->code }})</p>
-                @if (! empty($selectedFundSource))
-                    <p class="text-indigo-800 font-bold">Fund Source: [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}</p>
+                @if ($isAllOperatingUnits ?? false)
+                    <p class="font-extrabold text-slate-900">All Covered Operating Units ({{ $consolidatedScopeSummary['operating_unit_count'] ?? 0 }} Units)</p>
+                    @if ($isConsolidatedFundSources ?? false)
+                        <p class="text-indigo-800 font-bold">
+                            Fund Source: All Funding Sources (Bureau-Wide Consolidated
+                            @if (! empty($consolidatedScopeSummary['codes']))
+                                &mdash; {{ implode(', ', $consolidatedScopeSummary['codes']) }}
+                            @endif)
+                        </p>
+                    @elseif (! empty($selectedFundSource))
+                        <p class="text-indigo-800 font-bold">Fund Source: [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }} (Banner Consolidated)</p>
+                    @endif
+                    <p class="text-slate-600">Period: <strong>{{ $monthName }} {{ $year }}</strong></p>
+                    <p class="text-[10.5px] text-slate-500 uppercase font-bold mt-0.5">
+                        Status: CONSOLIDATED ({{ $consolidatedScopeSummary['evaluated_pairs'] ?? 0 }}/{{ $consolidatedScopeSummary['total_pairs'] ?? 0 }} VALIDATED)
+                    </p>
+                @else
+                    <p class="font-extrabold text-slate-900">{{ $selectedOu->name }} ({{ $selectedOu->code }})</p>
+                    @if ($isConsolidatedFundSources ?? false)
+                        <p class="text-indigo-800 font-bold">
+                            Fund Source: All Funding Sources (Consolidated
+                            @if (! empty($consolidatedStatusSummary['codes']))
+                                &mdash; {{ implode(', ', $consolidatedStatusSummary['codes']) }}
+                            @endif)
+                        </p>
+                        <p class="text-slate-600">Period: <strong>{{ $monthName }} {{ $year }}</strong></p>
+                        <p class="text-[10.5px] text-slate-500 uppercase font-bold mt-0.5">
+                            Status: CONSOLIDATED ({{ $consolidatedStatusSummary['evaluated'] ?? 0 }}/{{ $consolidatedStatusSummary['total'] ?? 0 }} VALIDATED)
+                        </p>
+                    @else
+                        @if (! empty($selectedFundSource))
+                            <p class="text-indigo-800 font-bold">Fund Source: [{{ $selectedFundSource->code }}] {{ $selectedFundSource->name }}</p>
+                        @endif
+                        <p class="text-slate-600">Period: <strong>{{ $monthName }} {{ $year }}</strong></p>
+                        <p class="text-[10.5px] text-slate-500 uppercase font-bold mt-0.5">
+                            Status: {{ strtoupper(str_replace('_', ' ', $monthlyReport?->status ?? 'draft')) }}
+                        </p>
+                    @endif
                 @endif
-                <p class="text-slate-600">Period: <strong>{{ $monthName }} {{ $year }}</strong></p>
-                <p class="text-[10.5px] text-slate-500 uppercase font-bold mt-0.5">
-                    Status: {{ strtoupper(str_replace('_', ' ', $monthlyReport?->status ?? 'draft')) }}
-                </p>
             </div>
         </div>
 
@@ -108,6 +154,8 @@
             </thead>
             <tbody>
                 @php
+                    $currentFundSourceId = null;
+                    $currentOuId = null;
                     $currentCategory = null;
                     $currentActivity = null;
                     $currentSubProgram = null;
@@ -136,6 +184,45 @@
                         $monthPct = $monthlyTarget > 0 ? round(($monthlyActual / $monthlyTarget) * 100, 1).'%' : 'N/A';
                         $needsRca = \App\Http\Controllers\MonthlyReportController::requiresRootCauseAnalysis($monthlyTarget, $monthlyActual, $annualTarget, $annualActual, $isMaintained);
                     @endphp
+
+                    @if (($isConsolidatedFundSources ?? false) && $currentFundSourceId !== $plan->fund_source_id)
+                        @php
+                            $currentFundSourceId = $plan->fund_source_id;
+                            $currentOuId = null;
+                            $currentCategory = null;
+                            $currentActivity = null;
+                            $currentSubProgram = null;
+                            $currentSubGroup = null;
+                            $sectionFs = $plan->fundSource;
+                            $fsStatus = ($consolidatedReportsByFundSource ?? collect())->get($plan->fund_source_id)?->status ?? 'not_started';
+                        @endphp
+                        <tr class="bg-indigo-100 text-indigo-950 font-black uppercase">
+                            <td colspan="14" class="p-1.5 border border-slate-400">
+                                [{{ $sectionFs?->code ?? 'GAA' }}] {{ $sectionFs?->name ?? 'Regular / GAA' }}
+                                @if (! ($isAllOperatingUnits ?? false))
+                                    &mdash; Status: {{ strtoupper(str_replace('_', ' ', $fsStatus)) }}
+                                @endif
+                            </td>
+                        </tr>
+                    @endif
+
+                    @if (($isAllOperatingUnits ?? false) && $currentOuId !== $plan->operating_unit_id)
+                        @php
+                            $currentOuId = $plan->operating_unit_id;
+                            $currentCategory = null;
+                            $currentActivity = null;
+                            $currentSubProgram = null;
+                            $currentSubGroup = null;
+                            $sectionOu = $plan->operatingUnit;
+                            $ouStatus = ($consolidatedReportsByKey ?? collect())->get("{$plan->operating_unit_id}:{$plan->fund_source_id}")?->status ?? 'not_started';
+                        @endphp
+                        <tr class="bg-emerald-100/80 text-emerald-950 font-black uppercase">
+                            <td colspan="14" class="p-1.5 border border-slate-400">
+                                {{ $sectionOu?->name ?? 'Operating Unit' }} ({{ $sectionOu?->code ?? 'OU' }})
+                                &mdash; Status: {{ strtoupper(str_replace('_', ' ', $ouStatus)) }}
+                            </td>
+                        </tr>
+                    @endif
 
                     @if ($currentCategory !== $categoryTitle)
                         @php $currentCategory = $categoryTitle; $currentActivity = null; $currentSubProgram = null; $currentSubGroup = null; @endphp
@@ -185,29 +272,93 @@
         </table>
 
         <!-- Signatory Block -->
-        <div class="grid grid-cols-3 gap-6 mt-8 pt-4 text-xs">
-            <div>
-                <p class="text-[10px] uppercase font-bold text-slate-500">Prepared by (Encoder):</p>
-                <div class="mt-6 border-t border-slate-800 pt-1">
-                    <p class="font-extrabold text-slate-900">{{ $monthlyReport?->submittedBy?->name ?? '________________________' }}</p>
-                    <p class="text-[10px] text-slate-500">{{ $monthlyReport?->submitted_at?->format('M d, Y g:i A') ?? 'Pending Submission' }}</p>
+        @if ($isAllOperatingUnits ?? false)
+            <div class="mt-6 pt-4 border-t border-slate-300">
+                <p class="text-[10px] font-black uppercase tracking-wider text-slate-700 mb-2">Operating Unit &amp; Funding Source Sign-Off Summary</p>
+                <table class="w-full text-[10px] border-collapse border border-slate-300">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-800 font-bold uppercase">
+                            <th class="p-1.5 border border-slate-300 text-left">Operating Unit</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Funding Source</th>
+                            <th class="p-1.5 border border-slate-300 text-center">Status</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Prepared By (Encoder)</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Endorsed By (Division Chief)</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Validated By (PMO Evaluator)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (($consolidatedScopePairs ?? collect()) as $pair)
+                            @php
+                                $pairOu = $pair['operating_unit'];
+                                $pairFs = $pair['fund_source'];
+                                $pairReport = $pair['report'];
+                            @endphp
+                            <tr>
+                                <td class="p-1.5 border border-slate-300 font-bold">{{ $pairOu?->name ?? 'Operating Unit' }} ({{ $pairOu?->code ?? 'OU' }})</td>
+                                <td class="p-1.5 border border-slate-300 font-bold">[{{ $pairFs?->code ?? 'GAA' }}] {{ $pairFs?->name ?? 'Regular / GAA' }}</td>
+                                <td class="p-1.5 border border-slate-300 text-center uppercase font-bold">{{ strtoupper(str_replace('_', ' ', $pairReport?->status ?? 'not_started')) }}</td>
+                                <td class="p-1.5 border border-slate-300">{{ $pairReport?->submittedBy?->name ?? 'Pending Submission' }}</td>
+                                <td class="p-1.5 border border-slate-300">{{ $pairReport?->headApprovedBy?->name ?? 'Pending Endorsement' }}</td>
+                                <td class="p-1.5 border border-slate-300">{{ $pairReport?->evaluatedBy?->name ?? 'Pending PMO Validation' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @elseif ($isConsolidatedFundSources ?? false)
+            <div class="mt-6 pt-4 border-t border-slate-300">
+                <p class="text-[10px] font-black uppercase tracking-wider text-slate-700 mb-2">Funding Source Sign-Off Summary</p>
+                <table class="w-full text-[10px] border-collapse border border-slate-300">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-800 font-bold uppercase">
+                            <th class="p-1.5 border border-slate-300 text-left">Funding Source</th>
+                            <th class="p-1.5 border border-slate-300 text-center">Status</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Prepared By (Encoder)</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Endorsed By (Division Chief)</th>
+                            <th class="p-1.5 border border-slate-300 text-left">Validated By (PMO Evaluator)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (($consolidatedFundSources ?? collect()) as $summaryFs)
+                            @php
+                                $summaryReport = ($consolidatedReportsByFundSource ?? collect())->get($summaryFs->id);
+                            @endphp
+                            <tr>
+                                <td class="p-1.5 border border-slate-300 font-bold">[{{ $summaryFs->code }}] {{ $summaryFs->name }}</td>
+                                <td class="p-1.5 border border-slate-300 text-center uppercase font-bold">{{ strtoupper(str_replace('_', ' ', $summaryReport?->status ?? 'not_started')) }}</td>
+                                <td class="p-1.5 border border-slate-300">{{ $summaryReport?->submittedBy?->name ?? 'Pending Submission' }}</td>
+                                <td class="p-1.5 border border-slate-300">{{ $summaryReport?->headApprovedBy?->name ?? 'Pending Endorsement' }}</td>
+                                <td class="p-1.5 border border-slate-300">{{ $summaryReport?->evaluatedBy?->name ?? 'Pending PMO Validation' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <div class="grid grid-cols-3 gap-6 mt-8 pt-4 text-xs">
+                <div>
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Prepared by (Encoder):</p>
+                    <div class="mt-6 border-t border-slate-800 pt-1">
+                        <p class="font-extrabold text-slate-900">{{ $monthlyReport?->submittedBy?->name ?? '________________________' }}</p>
+                        <p class="text-[10px] text-slate-500">{{ $monthlyReport?->submitted_at?->format('M d, Y g:i A') ?? 'Pending Submission' }}</p>
+                    </div>
+                </div>
+                <div>
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Reviewed &amp; Endorsed by (Division Chief):</p>
+                    <div class="mt-6 border-t border-slate-800 pt-1">
+                        <p class="font-extrabold text-slate-900">{{ $monthlyReport?->headApprovedBy?->name ?? '________________________' }}</p>
+                        <p class="text-[10px] text-slate-500">{{ $monthlyReport?->head_approved_at?->format('M d, Y g:i A') ?? 'Pending Endorsement' }}</p>
+                    </div>
+                </div>
+                <div>
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Validated by (PMO Evaluator):</p>
+                    <div class="mt-6 border-t border-slate-800 pt-1">
+                        <p class="font-extrabold text-slate-900">{{ $monthlyReport?->evaluatedBy?->name ?? '________________________' }}</p>
+                        <p class="text-[10px] text-slate-500">{{ $monthlyReport?->evaluated_at?->format('M d, Y g:i A') ?? 'Pending PMO Validation' }}</p>
+                    </div>
                 </div>
             </div>
-            <div>
-                <p class="text-[10px] uppercase font-bold text-slate-500">Reviewed &amp; Endorsed by (Division Chief):</p>
-                <div class="mt-6 border-t border-slate-800 pt-1">
-                    <p class="font-extrabold text-slate-900">{{ $monthlyReport?->headApprovedBy?->name ?? '________________________' }}</p>
-                    <p class="text-[10px] text-slate-500">{{ $monthlyReport?->head_approved_at?->format('M d, Y g:i A') ?? 'Pending Endorsement' }}</p>
-                </div>
-            </div>
-            <div>
-                <p class="text-[10px] uppercase font-bold text-slate-500">Validated by (PMO Evaluator):</p>
-                <div class="mt-6 border-t border-slate-800 pt-1">
-                    <p class="font-extrabold text-slate-900">{{ $monthlyReport?->evaluatedBy?->name ?? '________________________' }}</p>
-                    <p class="text-[10px] text-slate-500">{{ $monthlyReport?->evaluated_at?->format('M d, Y g:i A') ?? 'Pending PMO Validation' }}</p>
-                </div>
-            </div>
-        </div>
+        @endif
     </div>
 </body>
 

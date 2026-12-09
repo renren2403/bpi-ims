@@ -1,6 +1,5 @@
 <?php
-
-// ReportingPeriod.php
+ #ReportingPeriod.php
 
 namespace App\Models;
 

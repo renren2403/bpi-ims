@@ -123,14 +123,15 @@
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <button type="button" id="openCsvImportBtn" onclick="openCsvImportModal()"
-                        class="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-xs transition flex items-center gap-1.5 shadow-xs">
+                        @if ($isSheetLockedForUser ?? false) disabled title="Locked while under review or approved" @endif
+                        class="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-xs transition flex items-center gap-1.5 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                         </svg>
-                        <span>Import CSV</span>
+                        <span>Import Excel / CSV</span>
                     </button>
-                    <a href="{{ route('bed2-plans.index', ['year' => $year]) }}"
+                    <a href="{{ route('bed2-plans.index', array_filter(['year' => $year, 'operating_unit_id' => ($isPrivileged ?? false) ? $defaultOuId : null, 'fund_source_id' => $selectedFundSourceId])) }}"
                         class="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs transition flex items-center gap-1.5 shadow-xs">
                         <span>&larr;</span>
                         <span>Back to Matrix</span>
@@ -145,7 +146,7 @@
                         <span class="font-bold text-slate-500 uppercase tracking-wider text-[11px]">Operating Unit:</span>
                         @if (auth()->user()->can('bed2.manage_all_units') ||
                                 auth()->user()->hasAnyRole(['superadmin', 'admin', 'evaluator']))
-                            <select id="ouSelector" onchange="changeOuOrYear()"
+                            <select id="ouSelector" onchange="changeOuOrYear(this)"
                                 class="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-800 text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
                                 @foreach ($operatingUnits as $ou)
                                     <option value="{{ $ou->id }}" {{ $defaultOuId == $ou->id ? 'selected' : '' }}>
@@ -164,12 +165,12 @@
                     <div class="flex items-center gap-1.5">
                         <span class="font-bold text-slate-500 uppercase tracking-wider text-[11px]">Fiscal Year:</span>
                         <input type="number" id="yearSelector" value="{{ $year }}" min="2020" max="2050"
-                            onchange="changeOuOrYear()"
+                            onchange="changeOuOrYear(this)"
                             class="w-20 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-800 text-xs text-center focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
                     </div>
                     <div class="flex items-center gap-1.5">
                         <span class="font-bold text-slate-500 uppercase tracking-wider text-[11px]">Funding Source:</span>
-                        <select id="fundSourceSelector" onchange="changeOuOrYear()"
+                        <select id="fundSourceSelector" onchange="changeOuOrYear(this)"
                             class="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-800 text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 max-w-[260px]">
                             @foreach ($fundSources as $fs)
                                 @php $fsRowCount = (int) ($ouFundSourceCounts[$fs->id] ?? 0); @endphp
@@ -188,10 +189,14 @@
                         class="px-3 py-1 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-[11px]">
                         0 Indicator Commitments
                     </span>
-                    <button type="button" onclick="document.getElementById('smartSheetForm').requestSubmit()"
-                        class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
+                    @php
+                        $saveCtaLabel = ($isPrivileged ?? false) && ($hasLockedPlans ?? false) ? 'Save BED-2 Changes' : 'Save BED-2 Draft';
+                    @endphp
+                    <button type="button" id="topSaveSheetBtn"
+                        @if ($isSheetLockedForUser ?? false) disabled title="Locked while under review or approved" @else onclick="document.getElementById('smartSheetForm').requestSubmit()" @endif
+                        class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                         <span>💾</span>
-                        <span>Save BED-2 Draft</span>
+                        <span>{{ $saveCtaLabel }}</span>
                     </button>
                 </div>
             </div>
@@ -234,6 +239,31 @@
                         <p class="text-xs font-semibold text-rose-800 italic">{{ $sheetRemark }}</p>
                     @endif
                 @endforeach
+            </div>
+        @endif
+        @if ($isSheetLockedForUser ?? false)
+            <div id="worksheetLockedBanner"
+                class="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+                <div class="space-y-0.5">
+                    <p class="font-black flex items-center gap-1.5">
+                        <span>🔒</span>
+                        <span>Worksheet Locked &mdash; [{{ $selectedFundSource?->code ?? 'GAA' }}] FY {{ $year }}</span>
+                    </p>
+                    <p class="font-medium text-amber-800">
+                        This Funding Source BED-2 is currently in <strong>{{ implode(', ', $lockedStatusLabels ?? []) }}</strong> status and cannot be edited by encoders.
+                        Switch Funding Source above to encode another program/fund, or wait for reviewer return.
+                    </p>
+                </div>
+            </div>
+        @elseif (($isPrivileged ?? false) && ($hasLockedPlans ?? false))
+            <div id="pmoOverrideBanner"
+                class="p-3.5 bg-indigo-50/90 border border-indigo-200 rounded-2xl text-xs text-indigo-950 flex items-center gap-2.5 shadow-sm">
+                <span class="text-sm shrink-0">🛡️</span>
+                <p class="font-semibold">
+                    <strong>PMO Override Mode &mdash; [{{ $selectedFundSource?->code ?? 'GAA' }}] FY {{ $year }}:</strong>
+                    Rows in this Funding Source are currently in <strong>{{ implode(', ', $lockedStatusLabels ?? []) }}</strong> status.
+                    Saving changes here updates targets while preserving each existing row's workflow status.
+                </p>
             </div>
         @endif
         @if ($errors->any())
@@ -373,33 +403,39 @@
                     class="p-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
                     <div class="flex items-center gap-2 flex-wrap">
                         <button type="button" onclick="addProgramRow()"
-                            class="px-3.5 py-2 bg-purple-700 hover:bg-purple-800 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            @if ($isSheetLockedForUser ?? false) disabled @endif
+                            class="px-3.5 py-2 bg-purple-700 hover:bg-purple-800 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <span>+ Add Program</span>
                         </button>
                         <button type="button" onclick="addActivityRow()"
-                            class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            @if ($isSheetLockedForUser ?? false) disabled @endif
+                            class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <span>+ Add Activity</span>
                         </button>
                         <button type="button" onclick="addSubactivityRow()"
-                            class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            @if ($isSheetLockedForUser ?? false) disabled @endif
+                            class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <span>+ Add Sub-activity</span>
                         </button>
                         <button type="button" onclick="addSubgroupRow()"
-                            class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            @if ($isSheetLockedForUser ?? false) disabled @endif
+                            class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <span>+ Add Sub-group</span>
                         </button>
                         <button type="button" onclick="addIndicatorRow()"
-                            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            @if ($isSheetLockedForUser ?? false) disabled @endif
+                            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <span class="text-white font-extrabold text-sm leading-none">+</span>
                             <span>Add Indicator Row</span>
                         </button>
                     </div>
 
                     <div class="flex items-center gap-2">
-                        <button type="button" onclick="document.getElementById('smartSheetForm').requestSubmit()"
-                            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
+                        <button type="button" id="bottomSaveSheetBtn"
+                            @if ($isSheetLockedForUser ?? false) disabled title="Locked while under review or approved" @else onclick="document.getElementById('smartSheetForm').requestSubmit()" @endif
+                            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
                             <span>💾</span>
-                            <span>Save BED-2 Draft</span>
+                            <span>{{ $saveCtaLabel }}</span>
                         </button>
                     </div>
                 </div>
@@ -407,16 +443,16 @@
         </form>
     </div>
 
-    <!-- Self-Service CSV / Google Sheet Importer Modal -->
+    <!-- Self-Service Excel / CSV / Google Sheet Importer Modal -->
     <div id="csvImportModal"
         class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
             <div class="p-5 border-b border-slate-100 flex items-center justify-between">
                 <div>
-                    <h3 class="text-sm font-extrabold text-slate-900">Import BED-2 Spreadsheet (CSV)</h3>
+                    <h3 class="text-sm font-extrabold text-slate-900">Import BED-2 Spreadsheet (Excel / CSV)</h3>
                     <p class="text-[11px] text-slate-500 mt-0.5">
-                        Supports direct Google Sheets <strong>File &rarr; Download &rarr; CSV</strong> (BED 2 tab), BPI-IPMS
-                        CSV exports, or our clean template.
+                        Supports native Excel (<code>.xlsx</code>), Google Sheets downloads (<code>.xlsx</code> or <code>.csv</code>),
+                        BPI-IPMS exports, or our templates.
                     </p>
                 </div>
                 <button type="button" onclick="closeCsvImportModal()"
@@ -425,24 +461,44 @@
 
             <div class="p-5 space-y-4 text-xs">
                 <div
-                    class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between gap-3">
+                    class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div>
                         <p class="font-bold text-indigo-950">Need a clean starting file?</p>
-                        <p class="text-[11px] text-indigo-700">Download the pre-formatted CSV template with sample
+                        <p class="text-[11px] text-indigo-700">Download a pre-formatted template with sample
                             Cumulative &amp; Recurring rows.</p>
                     </div>
-                    <a href="{{ route('bed2-plans.import.template') }}"
-                        class="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-800 font-extrabold text-[11px] shrink-0 transition">
-                        Download Template
-                    </a>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <a href="{{ route('bed2-plans.import.template.xlsx') }}"
+                            class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] shrink-0 transition">
+                            Excel (.xlsx)
+                        </a>
+                        <a href="{{ route('bed2-plans.import.template') }}"
+                            class="px-2.5 py-1.5 rounded-xl bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-800 font-extrabold text-[11px] shrink-0 transition">
+                            CSV
+                        </a>
+                    </div>
                 </div>
 
                 <div>
                     <label for="csvImportFile" class="block font-bold text-slate-700 mb-1.5">
-                        Select CSV File (<code>.csv</code>, <code>.tsv</code>)
+                        Select Spreadsheet File (<code>.xlsx</code>, <code>.csv</code>, <code>.tsv</code>)
                     </label>
-                    <input type="file" id="csvImportFile" accept=".csv,.tsv,.txt"
+                    <input type="file" id="csvImportFile" accept=".xlsx,.csv,.tsv,.txt"
+                        onchange="onSpreadsheetImportFileChange(this)"
                         class="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-emerald-50 file:text-emerald-800 hover:file:bg-emerald-100 border border-slate-200 rounded-xl p-1.5 bg-slate-50">
+                </div>
+
+                <div id="xlsxSheetSelectWrap" class="hidden space-y-1.5">
+                    <label for="xlsxSheetNameInput" class="block font-bold text-slate-700">
+                        Worksheet Tab Name <span class="font-normal text-slate-400">(optional for multi-sheet .xlsx)</span>
+                    </label>
+                    <select id="xlsxSheetSelect"
+                        onchange="onSpreadsheetSheetSelectChange(this)"
+                        class="hidden w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700">
+                    </select>
+                    <input type="text" id="xlsxSheetNameInput"
+                        placeholder="Auto-detect BED-2 sheet (or type exact tab name)"
+                        class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs text-slate-700">
                 </div>
 
                 <div>
@@ -454,7 +510,7 @@
                                 class="text-emerald-600 focus:ring-emerald-500">
                             <div>
                                 <span class="font-bold text-slate-800 block">Replace Worksheet</span>
-                                <span class="text-[10px] text-slate-500">Clear current grid &amp; load CSV</span>
+                                <span class="text-[10px] text-slate-500">Clear current grid &amp; load file</span>
                             </div>
                         </label>
                         <label
@@ -488,9 +544,34 @@
     <!-- Client-Side JavaScript for BED-2 Spreadsheet Layout with Dedicated Hierarchy Rows -->
     <script>
         const existingPlansData = @json($existingPlans->values() ?? []);
+        const isSheetLockedForUser = @json((bool) ($isSheetLockedForUser ?? false));
         let totalRows = 0;
+        let isSheetDirty = false;
+        let isInitialHydration = true;
+
+        function markSheetDirty() {
+            if (!isInitialHydration && !isSheetLockedForUser) {
+                isSheetDirty = true;
+            }
+        }
+
+        function applyLockedSheetState() {
+            if (!isSheetLockedForUser) return;
+            const form = document.getElementById('smartSheetForm');
+            if (!form) return;
+            form.querySelectorAll('input, textarea, select, button').forEach(el => {
+                if (el.type === 'hidden') return;
+                el.disabled = true;
+                el.classList.add('opacity-75', 'cursor-not-allowed');
+            });
+        }
 
         document.addEventListener('DOMContentLoaded', function() {
+            ['ouSelector', 'yearSelector', 'fundSourceSelector'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.dataset.prevValue = el.value;
+            });
+
             if (existingPlansData && existingPlansData.length > 0) {
                 // Group existing plans into their Program -> Activity -> Subactivity -> Indicator hierarchy
                 loadExistingPlansHierarchically(existingPlansData);
@@ -501,6 +582,8 @@
             }
             syncAllHierarchies();
             updateSummaryCounters();
+            applyLockedSheetState();
+            isInitialHydration = false;
             resizeAllTextareas();
             setTimeout(resizeAllTextareas, 50);
             setTimeout(resizeAllTextareas, 200);
@@ -508,14 +591,21 @@
             if (document.fonts) {
                 document.fonts.ready.then(resizeAllTextareas);
             }
-            if (new URLSearchParams(window.location.search).get('import') === '1') {
+            if (!isSheetLockedForUser && new URLSearchParams(window.location.search).get('import') === '1') {
                 openCsvImportModal();
             }
 
             // Intercept form submission to guarantee all indicator rows have synced parent hierarchy
             const form = document.getElementById('smartSheetForm');
             if (form) {
+                form.addEventListener('input', markSheetDirty);
+                form.addEventListener('change', markSheetDirty);
+
                 form.addEventListener('submit', function(e) {
+                    if (isSheetLockedForUser) {
+                        e.preventDefault();
+                        return false;
+                    }
                     syncAllHierarchies();
 
                     const dataRows = document.querySelectorAll('.data-row');
@@ -552,11 +642,28 @@
                             return false;
                         }
                     }
+
+                    isSheetDirty = false;
                 });
             }
         });
 
-        function changeOuOrYear() {
+        async function changeOuOrYear(changedEl = null) {
+            if (isSheetDirty && !isSheetLockedForUser) {
+                const confirmed = await appConfirm({
+                    title: 'Discard Unsaved Changes?',
+                    message: 'You have unsaved edits in this BED-2 worksheet. Switching Operating Unit, Fiscal Year, or Funding Source will discard them. Continue?',
+                    confirmLabel: 'Discard & Switch',
+                    tone: 'amber',
+                });
+                if (!confirmed) {
+                    if (changedEl && changedEl.dataset.prevValue !== undefined) {
+                        changedEl.value = changedEl.dataset.prevValue;
+                    }
+                    return;
+                }
+            }
+
             const ouId = document.getElementById('ouSelector') ? document.getElementById('ouSelector').value :
                 '{{ $defaultOuId }}';
             const year = document.getElementById('yearSelector').value;
@@ -590,13 +697,16 @@
         // Helper to insert a row either after a specific reference row or at the end of the table
         function insertRow(html, insertAfterRow = null) {
             const tbody = document.getElementById('sheetTbody');
+            let inserted;
             if (insertAfterRow && insertAfterRow.parentNode === tbody) {
                 insertAfterRow.insertAdjacentHTML('afterend', html);
-                return insertAfterRow.nextElementSibling;
+                inserted = insertAfterRow.nextElementSibling;
             } else {
                 tbody.insertAdjacentHTML('beforeend', html);
-                return tbody.lastElementChild;
+                inserted = tbody.lastElementChild;
             }
+            markSheetDirty();
+            return inserted;
         }
 
         // Removes any structural or header row and resyncs
@@ -605,6 +715,7 @@
             tr.remove();
             syncAllHierarchies();
             updateSummaryCounters();
+            markSheetDirty();
         }
 
         // Toggle row in-between insert popover menu
@@ -1207,11 +1318,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                                    oninput="recalcRow(${idx})"
-                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                                            </td>`;
+                                                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                                oninput="recalcRow(${idx})"
+                                                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                                        </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-emerald-200 text-center align-middle relative min-w-[65px] w-[65px] ${q1Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-emerald-50/70'}" ${q1Comment ? `title="💬 ${escapeHtml(q1Comment)}"` : ''}>
                         ${q1Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1223,11 +1334,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                                    oninput="recalcRow(${idx})"
-                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                                            </td>`;
+                                                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                                oninput="recalcRow(${idx})"
+                                                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                                        </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-sky-200 text-center align-middle relative min-w-[65px] w-[65px] ${q2Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-sky-50/70'}" ${q2Comment ? `title="💬 ${escapeHtml(q2Comment)}"` : ''}>
                         ${q2Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1239,11 +1350,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                                    oninput="recalcRow(${idx})"
-                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                                            </td>`;
+                                                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                                oninput="recalcRow(${idx})"
+                                                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                                        </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-amber-200 text-center align-middle relative min-w-[65px] w-[65px] ${q3Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-amber-50/70'}" ${q3Comment ? `title="💬 ${escapeHtml(q3Comment)}"` : ''}>
                         ${q3Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1255,11 +1366,11 @@
                         const mc = cellComments[`m${mo}_target`] || '';
                         const br = mi === 2 ? 'border-slate-200' : 'border-slate-100';
                         return `<td class="p-0 border-r ${br} text-center align-middle relative min-w-[60px] w-[60px] ${mc ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : ''}" ${mc ? `title="💬 ${escapeHtml(mc)}"` : ''}>
-                                                ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
-                                                <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
-                                                    oninput="recalcRow(${idx})"
-                                                    class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
-                                            </td>`;
+                                                            ${mc ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
+                                                            <input type="number" step="0.01" min="0" name="plans[${idx}][m${mo}_target]" id="m${mo}_${idx}" value="${m[mo]}"
+                                                                oninput="recalcRow(${idx})"
+                                                                class="sheet-cell-input sheet-number-input text-center font-mono font-semibold text-slate-800 py-1.5 text-xs">
+                                                        </td>`;
                     }).join('')}
                     <td class="p-0 border-r border-purple-200 text-center align-middle relative min-w-[65px] w-[65px] ${q4Comment ? 'bg-rose-50/70 ring-1 ring-inset ring-rose-300' : 'bg-purple-50/70'}" ${q4Comment ? `title="💬 ${escapeHtml(q4Comment)}"` : ''}>
                         ${q4Comment ? '<span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent pointer-events-none"></span>' : ''}
@@ -1427,10 +1538,12 @@
             const current = document.getElementById(`target_mode_${idx}`)?.value || 'cumulative';
             if (current === 'maintained') {
                 revertMaintainedToCumulative(idx);
+                markSheetDirty();
                 return;
             }
             setRowTargetMode(idx, 'maintained');
             recalcRow(idx);
+            markSheetDirty();
         }
 
         function recalcRow(idx) {
@@ -1502,6 +1615,7 @@
                 if (input) input.value = val.toFixed(2);
             }
             recalcRow(idx);
+            markSheetDirty();
         }
 
         function distributeQuarterly(idx) {
@@ -1521,6 +1635,7 @@
             document.getElementById(`m9_${idx}`).value = base.toFixed(2);
             document.getElementById(`m12_${idx}`).value = (base + remainder).toFixed(2);
             recalcRow(idx);
+            markSheetDirty();
         }
 
         function distributeMaintained(idx) {
@@ -1545,6 +1660,7 @@
                 if (input) input.value = annual.toFixed(2);
             }
             recalcRow(idx);
+            markSheetDirty();
         }
         async function removeSpreadsheetRow(idx) {
             const row = document.getElementById(`row_${idx}`);
@@ -1574,6 +1690,7 @@
                             row.remove();
                             syncAllHierarchies();
                             updateSummaryCounters();
+                            markSheetDirty();
                         } else {
                             appAlert(data.error || 'Failed to delete row.', 'Delete Failed', 'rose');
                         }
@@ -1585,6 +1702,7 @@
                 row.remove();
                 syncAllHierarchies();
                 updateSummaryCounters();
+                markSheetDirty();
             }
         }
 
@@ -1620,25 +1738,74 @@
                 modal.classList.remove('flex');
             }
         }
+
+        function resetSpreadsheetSheetPicker() {
+            const wrap = document.getElementById('xlsxSheetSelectWrap');
+            const select = document.getElementById('xlsxSheetSelect');
+            const input = document.getElementById('xlsxSheetNameInput');
+            if (select) {
+                select.innerHTML = '';
+                select.classList.add('hidden');
+            }
+            if (input) {
+                input.value = '';
+            }
+            if (wrap) {
+                wrap.classList.add('hidden');
+            }
+        }
+
+        function onSpreadsheetImportFileChange(input) {
+            const file = input?.files?.[0];
+            const wrap = document.getElementById('xlsxSheetSelectWrap');
+            const select = document.getElementById('xlsxSheetSelect');
+            const nameInput = document.getElementById('xlsxSheetNameInput');
+            if (select) {
+                select.innerHTML = '';
+                select.classList.add('hidden');
+            }
+            if (nameInput) {
+                nameInput.value = '';
+            }
+            if (!wrap) return;
+            const isXlsx = Boolean(file && file.name && file.name.toLowerCase().endsWith('.xlsx'));
+            wrap.classList.toggle('hidden', !isXlsx);
+        }
+
+        function onSpreadsheetSheetSelectChange(select) {
+            const nameInput = document.getElementById('xlsxSheetNameInput');
+            if (nameInput && select) {
+                nameInput.value = select.value || '';
+            }
+        }
+
         async function submitCsvImport() {
             const fileInput = document.getElementById('csvImportFile');
             const feedback = document.getElementById('csvImportFeedback');
             const submitBtn = document.getElementById('csvImportSubmitBtn');
+            const sheetSelect = document.getElementById('xlsxSheetSelect');
+            const sheetInput = document.getElementById('xlsxSheetNameInput');
             const modeEl = document.querySelector('input[name="csvImportMode"]:checked');
             const importMode = modeEl ? modeEl.value : 'replace';
             if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
                 if (feedback) {
                     feedback.className =
                         'p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200';
-                    feedback.textContent = 'Please select a .csv or .tsv file first.';
+                    feedback.textContent = 'Please select an .xlsx, .csv, or .tsv file first.';
                 }
                 return;
             }
             const formData = new FormData();
             formData.append('file', fileInput.files[0]);
+            const selectedSheet = (sheetSelect && !sheetSelect.classList.contains('hidden') && sheetSelect.value)
+                ? sheetSelect.value.trim()
+                : (sheetInput ? sheetInput.value.trim() : '');
+            if (selectedSheet) {
+                formData.append('sheet_name', selectedSheet);
+            }
             if (submitBtn) {
                 submitBtn.disabled = true;
-                submitBtn.textContent = 'Parsing CSV...';
+                submitBtn.textContent = 'Parsing Spreadsheet...';
             }
             try {
                 const res = await fetch("{{ route('bed2-plans.import.parse') }}", {
@@ -1652,7 +1819,23 @@
                 });
                 const data = await res.json();
                 if (!res.ok || !data.success) {
-                    throw new Error(data.message || 'Could not parse CSV file.');
+                    if (Array.isArray(data.available_sheets) && data.available_sheets.length > 1 && sheetSelect) {
+                        const wrap = document.getElementById('xlsxSheetSelectWrap');
+                        if (wrap) wrap.classList.remove('hidden');
+                        sheetSelect.innerHTML = '';
+                        const autoOpt = document.createElement('option');
+                        autoOpt.value = '';
+                        autoOpt.textContent = '-- Select a worksheet tab --';
+                        sheetSelect.appendChild(autoOpt);
+                        data.available_sheets.forEach((sheetName) => {
+                            const opt = document.createElement('option');
+                            opt.value = sheetName;
+                            opt.textContent = sheetName;
+                            sheetSelect.appendChild(opt);
+                        });
+                        sheetSelect.classList.remove('hidden');
+                    }
+                    throw new Error(data.message || 'Could not parse spreadsheet file.');
                 }
                 const tbody = document.getElementById('sheetTbody');
                 if (importMode === 'replace' && tbody) {
@@ -1662,13 +1845,16 @@
                 syncAllHierarchies();
                 updateSummaryCounters();
                 resizeAllTextareas();
+                markSheetDirty();
 
                 closeCsvImportModal();
                 fileInput.value = '';
+                resetSpreadsheetSheetPicker();
 
                 const summary = data.summary || {};
+                const sheetNotice = data.sheet_name ? ` from sheet "${data.sheet_name}"` : '';
                 await appAlert(
-                    `Loaded ${summary.total_rows || 0} indicator row(s) (${summary.maintained_rows || 0} Recurring, ${summary.cumulative_rows || 0} Cumulative) using ${data.detected_format || 'CSV'}. Review the grid below and click "Save BED-2 Draft" when ready.`,
+                    `Loaded ${summary.total_rows || 0} indicator row(s)${sheetNotice} (${summary.maintained_rows || 0} Recurring, ${summary.cumulative_rows || 0} Cumulative) using ${data.detected_format || 'Spreadsheet'}. Review the grid below and click "Save BED-2 Draft" when ready.`,
                     'Spreadsheet Loaded into Worksheet',
                     'emerald'
                 );

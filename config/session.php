@@ -1,5 +1,5 @@
 <?php
-
+#session.php
 use Illuminate\Support\Str;
 
 return [

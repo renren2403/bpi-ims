@@ -1,4 +1,5 @@
 <?php
+#PerformanceIndicatorController.php
 namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
@@ -81,6 +82,7 @@ class PerformanceIndicatorController extends Controller
             AuditLog::record(
                 action: 'indicator.status_toggled',
                 auditable: $indicator,
+                oldValues: ['is_active' => ! $indicator->is_active],
                 newValues: ['is_active' => $indicator->is_active],
                 request: request()
             );

@@ -6,35 +6,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Reset Password &bull; Bureau of Plant Industry (BPI-IPMS)</title>
-    <link rel="icon" type="image/png" href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <link rel="shortcut icon" type="image/png"
-        href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        dagreen: {
-                            50: '#f0fdf4',
-                            100: '#dcfce7',
-                            700: '#15803d',
-                            800: '#166534',
-                            900: '#14532d',
-                            950: '#052e16',
-                        }
-                    },
-                    fontFamily: {
-                        sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet">
+    <link rel="icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    @vite(['resources/css/app.css'])
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -49,7 +23,7 @@
         <div class="w-full flex justify-between items-center">
             <div class="flex items-center gap-2.5">
                 <span class="font-extrabold text-white uppercase tracking-wider flex items-center gap-2">
-                    <img src="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png" alt="DA-BPI Logo"
+                    <img src="{{ asset('images/bpi-logo.png') }}" alt="DA-BPI Logo"
                         class="w-5 h-5 object-contain shrink-0">
                     <span>Bureau of Plant Industry</span>
                 </span>
@@ -69,7 +43,7 @@
             <div class="bg-dagreen-950 p-6 text-center text-white border-b-4 border-dagreen-700">
                 <div
                     class="w-16 h-16 rounded-full bg-white border-2 border-amber-400 p-1 flex items-center justify-center mx-auto mb-2.5 shadow">
-                    <img src="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png"
+                    <img src="{{ asset('images/bpi-logo.png') }}"
                         alt="Bureau of Plant Industry Logo" class="w-full h-full object-contain">
                 </div>
                 <p class="text-[10px] uppercase font-bold tracking-widest text-slate-300">Republic of the Philippines

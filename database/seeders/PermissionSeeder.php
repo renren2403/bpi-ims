@@ -1,5 +1,5 @@
 <?php
-
+#PermissionSeeder.php
 namespace Database\Seeders;
 
 use App\Models\Permission;

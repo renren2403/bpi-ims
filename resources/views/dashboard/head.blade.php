@@ -133,7 +133,7 @@
                     </div>
                 </div>
                 <div class="mt-2">
-                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ ($draftCount + $returnedCount) > 0 ? 1 : 0 }} <span
+                    <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight">{{ $draftOrReturnedCount ?? (($draftCount + $returnedCount) > 0 ? 1 : 0) }} <span
                             class="text-sm font-semibold text-slate-400">BED-2</span></h3>
                     <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span class="text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-lg">{{ $draftCount }} Draft</span>
@@ -143,37 +143,51 @@
             </div>
         </div>
 
-        @if ($pendingMonthlyHeadReport)
-            <div class="bg-gradient-to-r from-indigo-50 via-white to-sky-50 rounded-2xl border border-indigo-200/80 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div class="flex items-start gap-3.5">
-                    <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                    </div>
-                    <div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <h3 class="text-sm font-extrabold text-slate-900">
-                                Monthly Accomplishment Report Pending Your Endorsement
-                            </h3>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
-                                {{ \Carbon\Carbon::create()->month((int) $pendingMonthlyHeadReport->month)->format('F') }} {{ $pendingMonthlyHeadReport->year }}
-                            </span>
+        @php
+            $pendingMonthlyList = collect($pendingMonthlyHeadReports ?? [])->isNotEmpty()
+                ? collect($pendingMonthlyHeadReports)
+                : collect([$pendingMonthlyHeadReport ?? null])->filter();
+        @endphp
+        @if ($pendingMonthlyList->isNotEmpty())
+            <div class="space-y-3">
+                @foreach ($pendingMonthlyList as $pendingMonthly)
+                    <div class="bg-gradient-to-r from-indigo-50 via-white to-sky-50 rounded-2xl border border-indigo-200/80 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="flex items-start gap-3.5">
+                            <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <h3 class="text-sm font-extrabold text-slate-900">
+                                        Monthly Accomplishment Report Pending Your Endorsement
+                                    </h3>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
+                                        {{ \Carbon\Carbon::create()->month((int) $pendingMonthly->month)->format('F') }} {{ $pendingMonthly->year }}
+                                    </span>
+                                    @if ($pendingMonthly->fundSource)
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase">
+                                            {{ $pendingMonthly->fundSource->code }}
+                                        </span>
+                                    @endif
+                                </div>
+                                <p class="text-xs text-slate-500 mt-1">
+                                    Submitted by {{ $pendingMonthly->submittedBy->name ?? 'Unit Encoder' }}
+                                    @if ($pendingMonthly->submitted_at)
+                                        on {{ $pendingMonthly->submitted_at->format('M d, Y g:i A') }}
+                                    @endif
+                                    — review accomplishments, RCA entries, and attached MOVs before forwarding to PMO.
+                                </p>
+                            </div>
                         </div>
-                        <p class="text-xs text-slate-500 mt-1">
-                            Submitted by {{ $pendingMonthlyHeadReport->submittedBy->name ?? 'Unit Encoder' }}
-                            @if ($pendingMonthlyHeadReport->submitted_at)
-                                on {{ $pendingMonthlyHeadReport->submitted_at->format('M d, Y g:i A') }}
-                            @endif
-                            — review accomplishments, RCA entries, and attached MOVs before forwarding to PMO.
-                        </p>
+                        <a href="{{ route('monthly-reports.index', array_filter(['year' => $pendingMonthly->year, 'month' => $pendingMonthly->month, 'fund_source_id' => $pendingMonthly->fund_source_id])) }}"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
+                            Review &amp; Endorse Monthly Report &rarr;
+                        </a>
                     </div>
-                </div>
-                <a href="{{ route('monthly-reports.index', ['year' => $pendingMonthlyHeadReport->year, 'month' => $pendingMonthlyHeadReport->month]) }}"
-                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
-                    Review &amp; Endorse Monthly Report &rarr;
-                </a>
+                @endforeach
             </div>
         @endif
 
@@ -320,6 +334,8 @@
                 </div>
             </div>
         </div>
+
+        @include('dashboard.partials._division-charts')
 
     </div>
 @endsection

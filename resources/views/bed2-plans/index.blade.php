@@ -79,8 +79,11 @@
             <div class="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
                 <!-- Group 1: Document Exports & Setup Utilities -->
                 <div class="flex items-center gap-2">
+                    @php
+                        $exportOuParam = $selectedOuId ?: (($isPmo || $user->hasRole('higher-up')) ? 'all' : null);
+                    @endphp
                     <div class="inline-flex rounded-xl shadow-2xs border border-slate-200 bg-white overflow-hidden text-xs">
-                        <a href="{{ route('bed2-plans.export.print', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId])) }}"
+                        <a href="{{ route('bed2-plans.export.print', array_filter(['year' => $year, 'operating_unit_id' => $exportOuParam, 'fund_source_id' => $activeFundSourceId, 'status' => $currentStatus ?: null])) }}"
                             target="_blank"
                             class="px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-bold transition inline-flex items-center gap-1.5 border-r border-slate-200/80 whitespace-nowrap"
                             title="Print Official DBM BED Form No. 2">
@@ -90,26 +93,31 @@
                             </svg>
                             <span>Print</span>
                         </a>
-                        <a href="{{ route('bed2-plans.export.csv', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId])) }}"
-                            class="px-3 py-1.5 hover:bg-slate-50 text-emerald-700 font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap"
-                            title="Download CSV / Excel">
+                        <a href="{{ route('bed2-plans.export.csv', array_filter(['year' => $year, 'operating_unit_id' => $exportOuParam, 'fund_source_id' => $activeFundSourceId, 'status' => $currentStatus ?: null])) }}"
+                            class="px-3 py-1.5 hover:bg-slate-50 text-emerald-700 font-bold transition inline-flex items-center gap-1.5 border-r border-slate-200/80 whitespace-nowrap"
+                            title="Download CSV">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             <span>CSV</span>
                         </a>
+                        <a href="{{ route('bed2-plans.export.xlsx', array_filter(['year' => $year, 'operating_unit_id' => $exportOuParam, 'fund_source_id' => $activeFundSourceId, 'status' => $currentStatus ?: null])) }}"
+                            class="px-3 py-1.5 hover:bg-emerald-50 text-emerald-800 font-extrabold transition inline-flex items-center gap-1 whitespace-nowrap"
+                            title="Download Formatted Excel (.xlsx)">
+                            <span>Excel (.xlsx)</span>
+                        </a>
                     </div>
 
                     @if ($showEditButton)
                         <a href="{{ route('bed2-plans.create', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId, 'fund_source_id' => $activeFundSourceId, 'import' => 1])) }}"
                             class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs rounded-xl border border-indigo-200 shadow-2xs transition inline-flex items-center gap-1.5 whitespace-nowrap"
-                            title="Import BED-2 rows from a CSV or Google Sheets export">
+                            title="Import BED-2 rows from an Excel (.xlsx), CSV, or Google Sheets export">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                             </svg>
-                            <span>Import CSV</span>
+                            <span>Import Excel / CSV</span>
                         </a>
                     @endif
 
@@ -124,6 +132,17 @@
                             <span>Initialize</span>
                         </button>
                     @endif
+
+                    <a href="{{ route('bed2-plans.amendments.index', array_filter(['year' => $year, 'operating_unit_id' => $selectedOuId])) }}"
+                        class="px-3 py-1.5 bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 font-bold text-xs rounded-xl border border-slate-200 shadow-2xs transition inline-flex items-center gap-1.5 whitespace-nowrap"
+                        title="View mid-year BED-2 baseline amendments and v1 vs. v2 history">
+                        <span>Amendments</span>
+                        @if (($pendingAmendmentsCount ?? 0) > 0)
+                            <span class="px-1.5 py-0.2 rounded-full text-[9.5px] font-black bg-amber-100 text-amber-800 border border-amber-200">
+                                {{ $pendingAmendmentsCount }}
+                            </span>
+                        @endif
+                    </a>
                 </div>
 
                 @if ($hasWorkflowGroup)
@@ -348,6 +367,16 @@
                 @endif
             </div>
         </div>
+
+        @if (! $activeFundSourceId && ($scopedDistinctFundSourceCount ?? 0) > 1 && ($hasPrimarySignOffCta || $showHeadReturn || $showPmoReturn))
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-900 text-xs flex items-center gap-2.5 shadow-2xs">
+                <span class="text-sm shrink-0">⚠️</span>
+                <p class="font-semibold">
+                    <strong>Multiple Funding Sources Active ({{ $scopedDistinctFundSourceCount }}):</strong>
+                    Filter by a specific Funding Source below before submitting, endorsing, approving, or returning a BED-2.
+                </p>
+            </div>
+        @endif
 
         <!-- 3. Sleek Compact Filter Bar -->
         <div class="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs">
@@ -811,6 +840,49 @@
                                                 ⚠️ Unbalanced
                                             </span>
                                         @endif
+                                        @if ($plan->status === 'approved')
+                                            @php
+                                                $baselineVer = max(1, (int) ($plan->baseline_version ?? 1));
+                                                $hasOpenAmendment = $plan->hasPendingAmendment();
+                                                $canAmendRow = ! $user->hasRole('higher-up')
+                                                    && ($isPmo || ((int) $user->operating_unit_id === (int) $plan->operating_unit_id && ($isEncoder || $isHead)));
+                                                $rowMonthsMap = collect(range(1, 12))
+                                                    ->mapWithKeys(fn (int $m): array => [$m => (float) $plan->{"m{$m}_target"}])
+                                                    ->all();
+                                            @endphp
+                                            @if ($baselineVer > 1)
+                                                <a href="{{ route('bed2-plans.amendments.index', ['year' => $year, 'bed2_plan_id' => $plan->id]) }}"
+                                                    onclick="event.stopPropagation()"
+                                                    class="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200 hover:bg-indigo-200 transition"
+                                                    title="View v1 vs v{{ $baselineVer }} amendment history">
+                                                    v{{ $baselineVer }} Amended
+                                                </a>
+                                            @else
+                                                <span class="px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
+                                                    v1
+                                                </span>
+                                            @endif
+                                            @if ($hasOpenAmendment)
+                                                <a href="{{ route('bed2-plans.amendments.index', ['year' => $year, 'bed2_plan_id' => $plan->id]) }}"
+                                                    onclick="event.stopPropagation()"
+                                                    class="px-1.5 py-0.2 rounded text-[8.5px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-200 transition">
+                                                    Amendment Pending
+                                                </a>
+                                            @elseif ($canAmendRow)
+                                                <button type="button"
+                                                    onclick="event.stopPropagation(); openAmendmentModalFromEl(this);"
+                                                    data-action="{{ route('bed2-plans.amendments.store', $plan) }}"
+                                                    data-indicator="{{ e($displayName) }}"
+                                                    data-version="{{ $baselineVer }}"
+                                                    data-mode="{{ $plan->target_mode ?: 'cumulative' }}"
+                                                    data-annual="{{ (float) $plan->annual_target }}"
+                                                    data-months="{{ json_encode($rowMonthsMap) }}"
+                                                    class="px-1.5 py-0.2 rounded text-[8.5px] font-extrabold bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 transition cursor-pointer"
+                                                    title="Request formal mid-year baseline amendment (v{{ $baselineVer }} &rarr; v{{ $baselineVer + 1 }})">
+                                                    Amend
+                                                </button>
+                                            @endif
+                                        @endif
                                     </div>
 
                                     @if ($subActivity)
@@ -853,6 +925,12 @@
                                     title="{{ $annualCellComment ? $annualCellComment->comment : ($canCommentOnCells ? 'Click to comment on Annual Target' : '') }}">
                                     <span class="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-t-rose-600 border-l-[8px] border-l-transparent {{ $annualCellComment ? '' : 'hidden' }}" data-cell-marker></span>
                                     <span>{{ number_format($plan->annual_target, 2) }}</span>
+                                    @if ($plan->status === 'approved' && ($plan->baseline_version ?? 1) > 1 && $plan->original_annual_target !== null)
+                                        <span class="block text-[9.5px] font-sans font-semibold text-indigo-600"
+                                            title="Original approved v1 DBM baseline target">
+                                            v1: {{ number_format((float) $plan->original_annual_target, 2) }}
+                                        </span>
+                                    @endif
                                     <span data-cell-badge class="{{ $annualCellComment ? 'block' : 'hidden' }} text-[9px] font-sans font-bold text-rose-700 truncate max-w-[95px]">{{ $annualCellComment ? '💬 '.$annualCellComment->comment : '' }}</span>
                                 </td>
 
@@ -1442,7 +1520,7 @@
                 <button type="button" onclick="closeRolloverModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold leading-none">&times;</button>
             </div>
 
-            <form method="POST" action="{{ route('bed2-plans.rollover') }}" class="space-y-3 text-xs">
+            <form id="rolloverForm" method="POST" action="{{ route('bed2-plans.rollover') }}" class="space-y-3 text-xs">
                 @csrf
                 <input type="hidden" name="year" value="{{ $year }}">
 
@@ -1452,7 +1530,7 @@
 
                 <div>
                     <label class="block font-bold text-slate-700 uppercase tracking-wider mb-1 text-[11px]">Operating Unit <span class="text-rose-500">*</span></label>
-                    <select name="operating_unit_id" required class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 font-semibold text-xs">
+                    <select name="operating_unit_id" id="rollover_ou_id" onchange="resetRolloverPreview()" required class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 font-semibold text-xs">
                         @foreach ($operatingUnits as $ou)
                             <option value="{{ $ou->id }}" {{ $selectedOuId == $ou->id ? 'selected' : '' }}>{{ $ou->name }} ({{ $ou->code }})</option>
                         @endforeach
@@ -1461,7 +1539,7 @@
 
                 <div>
                     <label class="block font-bold text-slate-700 uppercase tracking-wider mb-1 text-[11px]">Funding Source <span class="text-rose-500">*</span></label>
-                    <select name="fund_source_id" required class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 font-semibold text-xs">
+                    <select name="fund_source_id" id="rollover_fs_id" onchange="resetRolloverPreview()" required class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 font-semibold text-xs">
                         @foreach ($fundSources->where('is_active', true) as $fs)
                             <option value="{{ $fs->id }}" {{ (string) $activeFundSourceId === (string) $fs->id ? 'selected' : '' }}>[{{ $fs->code }}] {{ $fs->name }}</option>
                         @endforeach
@@ -1476,31 +1554,304 @@
                         </span>
                     </div>
                     <div class="flex items-center gap-2 pt-1 border-t border-slate-200/60">
-                        <input type="checkbox" name="copy_targets" id="copy_targets" value="1"
+                        <input type="checkbox" name="copy_targets" id="copy_targets" value="1" onchange="resetRolloverPreview()"
                             class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
                         <label for="copy_targets" class="text-slate-700 font-medium text-[11px]">Copy prior annual targets as draft estimates (otherwise starts at 0.00)</label>
                     </div>
                 </div>
 
-                <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                    <button type="button" onclick="closeRolloverModal()" class="px-3.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition text-xs">
-                        Cancel
+                <div id="rolloverPreviewBox" class="hidden p-3 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-1.5 text-[11px]"></div>
+
+                <div class="flex justify-between items-center gap-2 pt-2 border-t border-slate-100">
+                    <button type="button" id="rolloverPreviewBtn" onclick="runRolloverDryRun()"
+                        class="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold transition text-xs">
+                        Preview Dry-Run
                     </button>
-                    <button type="submit" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold transition flex items-center gap-1.5 shadow-xs shadow-emerald-600/20 text-xs rounded-xl">
-                        <span>Initialize Targets</span>
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeRolloverModal()" class="px-3.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition text-xs">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold transition flex items-center gap-1.5 shadow-xs shadow-emerald-600/20 text-xs rounded-xl">
+                            <span>Initialize Targets</span>
+                        </button>
+                    </div>
                 </div>
             </form>
         </div>
     </div>
     @endif
+
+    <!-- Mid-Year Baseline Amendment Modal -->
+    <div id="bed2AmendmentModal"
+        onclick="if (event.target === this) closeAmendmentModal()"
+        class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div class="min-w-0 pr-4">
+                    <h3 class="text-sm font-extrabold text-slate-900">Request Mid-Year BED-2 Baseline Amendment</h3>
+                    <p id="amendmentModalSubtitle" class="text-[11px] text-slate-500 mt-0.5 truncate"></p>
+                </div>
+                <button type="button" onclick="closeAmendmentModal()"
+                    class="text-slate-400 hover:text-slate-600 text-lg font-bold leading-none">&times;</button>
+            </div>
+            <form id="bed2AmendmentForm" method="POST" action="" class="p-5 space-y-3.5 text-xs overflow-y-auto">
+                @csrf
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="amendment_type" class="block font-bold text-slate-700 mb-1">
+                            Amendment Reason Type <span class="text-rose-500">*</span>
+                        </label>
+                        <select id="amendment_type" name="amendment_type" required
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-xs font-semibold">
+                            @foreach (\App\Models\Bed2PlanAmendment::TYPES as $typeKey => $typeLabel)
+                                <option value="{{ $typeKey }}">{{ $typeLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label for="amendment_reference_no" class="block font-bold text-slate-700 mb-1">
+                            SARO / SAA / Realignment Memo No.
+                        </label>
+                        <input type="text" id="amendment_reference_no" name="reference_no" maxlength="120"
+                            placeholder="e.g. SARO-BPI-2026-014"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-xs">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div>
+                        <label for="amendment_target_mode" class="block font-bold text-slate-700 mb-1">Target Mode</label>
+                        <select id="amendment_target_mode" name="target_mode" onchange="recalculateAmendmentSummary()"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-xs font-semibold">
+                            <option value="cumulative">Cumulative (Sum of Months)</option>
+                            <option value="maintained">Maintained / Recurring</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="amendment_annual_target" class="block font-bold text-slate-700 mb-1">
+                            Proposed Annual Target <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="number" step="0.01" min="0" id="amendment_annual_target" name="annual_target" required
+                            oninput="recalculateAmendmentSummary()"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold text-xs">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="amendmentBalanceBadge"
+                            class="px-2.5 py-2 rounded-xl border text-[11px] font-bold w-full text-center bg-slate-50 border-slate-200 text-slate-600">
+                            Balanced
+                        </span>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="font-bold text-slate-700">Proposed Monthly Milestone Targets (Jan&ndash;Dec)</span>
+                        <button type="button" onclick="syncAmendmentAnnualFromMonths()"
+                            class="text-[11px] font-bold text-emerald-700 hover:underline">
+                            Auto-Compute Annual
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                        @foreach ([1=>'Jan',2=>'Feb',3=>'Mar',4=>'Apr',5=>'May',6=>'Jun',7=>'Jul',8=>'Aug',9=>'Sep',10=>'Oct',11=>'Nov',12=>'Dec'] as $mIdx => $mName)
+                            <div>
+                                <label for="amendment_m{{ $mIdx }}" class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">{{ $mName }}</label>
+                                <input type="number" step="0.01" min="0" required
+                                    id="amendment_m{{ $mIdx }}" name="m{{ $mIdx }}_target"
+                                    oninput="recalculateAmendmentSummary()"
+                                    class="amendment-month-input w-full px-2 py-1 rounded-lg border border-slate-200 bg-white font-mono text-xs text-center">
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div>
+                    <label for="amendment_justification" class="block font-bold text-slate-700 mb-1">
+                        Formal Justification / Notes <span class="text-rose-500">*</span>
+                    </label>
+                    <textarea id="amendment_justification" name="justification" required minlength="10" rows="3"
+                        placeholder="Explain the budget modification, allotment realignment, or operational directive requiring baseline amendment..."
+                        class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeAmendmentModal()"
+                        class="px-3.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition text-xs">
+                        Cancel
+                    </button>
+                    <button type="submit"
+                        class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold transition shadow-xs text-xs">
+                        Submit Amendment Request
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script>
         function openRolloverModal() {
+            resetRolloverPreview();
             document.getElementById('rolloverModal').classList.remove('hidden');
         }
 
         function closeRolloverModal() {
             document.getElementById('rolloverModal').classList.add('hidden');
+        }
+
+        function resetRolloverPreview() {
+            const box = document.getElementById('rolloverPreviewBox');
+            if (box) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+            }
+        }
+
+        async function runRolloverDryRun() {
+            const form = document.getElementById('rolloverForm');
+            const box = document.getElementById('rolloverPreviewBox');
+            const btn = document.getElementById('rolloverPreviewBtn');
+            if (!form || !box) return;
+
+            const csrf = form.querySelector('input[name="_token"]')?.value || '';
+            const payload = {
+                year: form.querySelector('input[name="year"]')?.value,
+                operating_unit_id: document.getElementById('rollover_ou_id')?.value,
+                fund_source_id: document.getElementById('rollover_fs_id')?.value,
+                copy_targets: document.getElementById('copy_targets')?.checked ? 1 : 0,
+            };
+
+            if (btn) btn.disabled = true;
+            box.classList.remove('hidden');
+            box.innerHTML = '<p class="text-indigo-700 font-bold">Computing rollover preview...</p>';
+
+            try {
+                const res = await fetch(@json(route('bed2-plans.rollover.preview')), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrf,
+                    },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    box.innerHTML = `<p class="text-rose-700 font-bold">${data.message || 'Unable to preview rollover.'}</p>`;
+                    return;
+                }
+
+                const listHtml = Array.isArray(data.sample_indicators) && data.sample_indicators.length > 0
+                    ? '<ul class="list-disc pl-4 text-slate-600 space-y-0.5 mt-1">' + data.sample_indicators.map((n) => `<li>${n.replace(/</g, '&lt;')}</li>`).join('') + '</ul>'
+                    : '';
+
+                box.innerHTML = `
+                    <div class="flex items-center justify-between font-bold text-indigo-950">
+                        <span>Source: ${data.source_label}</span>
+                        <span>${data.fund_source}</span>
+                    </div>
+                    <div class="flex items-center gap-3 pt-1">
+                        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold">Will Create: ${data.will_create_count}</span>
+                        <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">Skipped (Existing): ${data.already_exists_count}</span>
+                    </div>
+                    ${listHtml}
+                `;
+            } catch (e) {
+                box.innerHTML = '<p class="text-rose-700 font-bold">Preview request failed.</p>';
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function openAmendmentModalFromEl(btn) {
+            const modal = document.getElementById('bed2AmendmentModal');
+            const form = document.getElementById('bed2AmendmentForm');
+            const subtitle = document.getElementById('amendmentModalSubtitle');
+            if (!modal || !form || !btn) return;
+
+            const currentVersion = parseInt(btn.dataset.version || '1', 10) || 1;
+            const indicator = btn.dataset.indicator || 'BED-2 Indicator';
+            const mode = btn.dataset.mode || 'cumulative';
+            const annual = parseFloat(btn.dataset.annual || '0') || 0;
+            let months = {};
+            try {
+                months = JSON.parse(btn.dataset.months || '{}');
+            } catch (e) {
+                months = {};
+            }
+
+            form.action = btn.dataset.action || '';
+            if (subtitle) {
+                subtitle.textContent = `v${currentVersion} → v${currentVersion + 1} • ${indicator}`;
+            }
+
+            const modeEl = document.getElementById('amendment_target_mode');
+            const annualEl = document.getElementById('amendment_annual_target');
+            if (modeEl) modeEl.value = mode;
+            if (annualEl) annualEl.value = annual;
+
+            for (let m = 1; m <= 12; m++) {
+                const input = document.getElementById(`amendment_m${m}`);
+                if (input) {
+                    input.value = months[m] ?? 0;
+                }
+            }
+
+            recalculateAmendmentSummary();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeAmendmentModal() {
+            const modal = document.getElementById('bed2AmendmentModal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function syncAmendmentAnnualFromMonths() {
+            const mode = document.getElementById('amendment_target_mode')?.value || 'cumulative';
+            const annualEl = document.getElementById('amendment_annual_target');
+            const values = [];
+            for (let m = 1; m <= 12; m++) {
+                values.push(parseFloat(document.getElementById(`amendment_m${m}`)?.value || '0') || 0);
+            }
+            if (!annualEl) return;
+            const computed = mode === 'maintained'
+                ? Math.max(...values, 0)
+                : values.reduce((acc, v) => acc + v, 0);
+            annualEl.value = Number(computed.toFixed(2));
+            recalculateAmendmentSummary();
+        }
+
+        function recalculateAmendmentSummary() {
+            const mode = document.getElementById('amendment_target_mode')?.value || 'cumulative';
+            const annual = parseFloat(document.getElementById('amendment_annual_target')?.value || '0') || 0;
+            const badge = document.getElementById('amendmentBalanceBadge');
+            const values = [];
+            for (let m = 1; m <= 12; m++) {
+                values.push(parseFloat(document.getElementById(`amendment_m${m}`)?.value || '0') || 0);
+            }
+            if (!badge) return;
+
+            if (mode === 'maintained') {
+                const ok = annual <= 0
+                    ? Math.abs(values.reduce((a, b) => a + b, 0)) < 0.01
+                    : values.some((v) => Math.abs(v - annual) < 0.01) && values.every((v) => Math.abs(v) < 0.01 || Math.abs(v - annual) < 0.01);
+                badge.textContent = ok ? 'Maintained Pattern Valid' : 'Check Monthly vs Annual';
+                badge.className = ok
+                    ? 'px-2.5 py-2 rounded-xl border text-[11px] font-bold w-full text-center bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'px-2.5 py-2 rounded-xl border text-[11px] font-bold w-full text-center bg-amber-50 border-amber-200 text-amber-800';
+                return;
+            }
+
+            const sum = values.reduce((a, b) => a + b, 0);
+            const diff = annual - sum;
+            const balanced = Math.abs(diff) < 0.01;
+            badge.textContent = balanced
+                ? `Balanced (${sum.toFixed(2)})`
+                : `Diff: ${diff > 0 ? '+' : ''}${diff.toFixed(2)}`;
+            badge.className = balanced
+                ? 'px-2.5 py-2 rounded-xl border text-[11px] font-bold w-full text-center bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'px-2.5 py-2 rounded-xl border text-[11px] font-bold w-full text-center bg-rose-50 border-rose-200 text-rose-800';
         }
     </script>
 @endsection

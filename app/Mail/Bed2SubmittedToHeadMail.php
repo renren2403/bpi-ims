@@ -1,8 +1,9 @@
 <?php
-
+#Bed2SubmittedToHeadMail.php
 namespace App\Mail;
 
 use App\Models\Bed2Plan;
+use App\Models\FundSource;
 use App\Models\OperatingUnit;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
@@ -17,6 +18,15 @@ class Bed2SubmittedToHeadMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
+    public int $tries = 3;
+
+    /**
+     * @var array<int, int>
+     */
+    public array $backoff = [10, 60, 300];
+
+    public int $timeout = 30;
+
     /**
      * Create a new message instance.
      */
@@ -27,8 +37,9 @@ class Bed2SubmittedToHeadMail extends Mailable implements ShouldQueue
         public int $planCount,
         public float $totalAnnualTarget,
         public ?Bed2Plan $bed2Plan = null,
+        public ?FundSource $fundSource = null,
     ) {
-        $this->bed2Plan?->loadMissing(['pap', 'performanceIndicator']);
+        $this->bed2Plan?->loadMissing(['pap', 'performanceIndicator', 'fundSource']);
     }
 
     /**
@@ -53,15 +64,29 @@ class Bed2SubmittedToHeadMail extends Mailable implements ShouldQueue
     {
         $pap = $this->bed2Plan?->pap;
         $indicator = $this->bed2Plan?->performanceIndicator;
+        $effectiveFundSource = $this->fundSource ?? $this->bed2Plan?->fundSource;
+        $fundSourceLabel = $effectiveFundSource
+            ? "[{$effectiveFundSource->code}] {$effectiveFundSource->name}"
+            : null;
         $papLabel = $pap
             ? trim(($pap->code ? "{$pap->code} — " : '').$pap->name)
             : null;
+
+        $reviewUrl = match (true) {
+            $this->bed2Plan !== null => route('bed2-plans.show', $this->bed2Plan),
+            $effectiveFundSource !== null => route('head.reviews.show', [
+                'year' => $this->year,
+                'fund_source_id' => $effectiveFundSource->id,
+            ]),
+            default => route('head.reviews.index', ['year' => $this->year]),
+        };
 
         return new Content(
             markdown: 'mail.bed2-submitted-to-head',
             with: [
                 'unitLabel' => "{$this->operatingUnit->name} ({$this->operatingUnit->code})",
                 'year' => $this->year,
+                'fundSourceLabel' => $fundSourceLabel,
                 'submittedByName' => $this->submittedBy->name,
                 'submittedByEmail' => $this->submittedBy->email,
                 'planCount' => $this->planCount,
@@ -70,9 +95,7 @@ class Bed2SubmittedToHeadMail extends Mailable implements ShouldQueue
                 'indicatorCode' => $indicator?->code,
                 'indicatorName' => $indicator?->name,
                 'isSinglePlan' => $this->bed2Plan !== null,
-                'reviewUrl' => $this->bed2Plan
-                    ? route('bed2-plans.show', $this->bed2Plan)
-                    : route('head.reviews.index', ['year' => $this->year]),
+                'reviewUrl' => $reviewUrl,
                 'submittedAt' => now()->format('F j, Y g:i A'),
             ],
         );

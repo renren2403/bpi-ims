@@ -1,5 +1,5 @@
 <?php
-
+#GlobalSearchController.php
 namespace App\Http\Controllers;
 
 use App\Models\Bed2Plan;
@@ -288,12 +288,36 @@ class GlobalSearchController extends Controller
                 'url' => route('bed2-plans.index'),
             ],
             [
+                'title' => 'BED-2 Baseline Amendments',
+                'subtitle' => 'Review mid-year target revisions & v1/v2 version history',
+                'badge' => 'v1/v2',
+                'badge_tone' => 'amber',
+                'keywords' => 'amendments baseline revision supplemental realignment version v1 v2 bed2',
+                'url' => route('bed2-plans.amendments.index'),
+            ],
+            [
                 'title' => 'Monthly Accomplishment Reports',
                 'subtitle' => 'Encode actuals, RCA, and MOV proof files',
                 'badge' => 'Reports',
                 'badge_tone' => 'sky',
                 'keywords' => 'monthly accomplishment variance rca mov actuals',
                 'url' => route('monthly-reports.index'),
+            ],
+            [
+                'title' => 'Quarterly DBM BAR-1 Report',
+                'subtitle' => 'Q1-Q4 physical accomplishment rollup, variance & print',
+                'badge' => 'BAR-1',
+                'badge_tone' => 'indigo',
+                'keywords' => 'bar-1 bar1 quarterly physical accomplishment q1 q2 q3 q4',
+                'url' => route('quarterly-reports.index'),
+            ],
+            [
+                'title' => 'Notifications Inbox',
+                'subtitle' => 'View unread workflow alerts, approvals & reminders',
+                'badge' => 'Alerts',
+                'badge_tone' => 'amber',
+                'keywords' => 'notifications bell inbox alerts unread',
+                'url' => route('notifications.index'),
             ],
             [
                 'title' => 'My Profile & Password',
@@ -308,11 +332,22 @@ class GlobalSearchController extends Controller
         if ($user->can('bed2.create') || $user->hasAnyRole(['superadmin', 'admin', 'evaluator', 'encoder'])) {
             $items[] = [
                 'title' => 'Create / Import BED-2 Worksheet',
-                'subtitle' => 'Open spreadsheet editor or import Google Sheet CSV',
+                'subtitle' => 'Open spreadsheet editor or import .xlsx / CSV',
                 'badge' => 'Action',
                 'badge_tone' => 'indigo',
-                'keywords' => 'new create bed2 import csv fund source',
+                'keywords' => 'new create bed2 import xlsx excel csv fund source',
                 'url' => route('bed2-plans.create'),
+            ];
+        }
+
+        if ($user->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up'])) {
+            $items[] = [
+                'title' => 'Printable ManCom Briefing',
+                'subtitle' => 'Generate A4 executive management briefing packet',
+                'badge' => 'Print',
+                'badge_tone' => 'emerald',
+                'keywords' => 'mancom briefing executive print a4 packet summary director',
+                'url' => route('executive.briefing.print'),
             ];
         }
 
@@ -412,6 +447,17 @@ class GlobalSearchController extends Controller
                 'badge_tone' => 'slate',
                 'keywords' => 'audit logs history security trail',
                 'url' => route('admin.audit-logs.index'),
+            ];
+        }
+
+        if ($user->hasAnyRole(['superadmin', 'admin'])) {
+            $items[] = [
+                'title' => 'System Health & Operations',
+                'subtitle' => 'Monitor queues, scheduler heartbeat, reminders & backups',
+                'badge' => 'Ops',
+                'badge_tone' => 'emerald',
+                'keywords' => 'system health backup queue failed jobs scheduler preflight reminders',
+                'url' => route('admin.system-health.index'),
             ];
         }
 

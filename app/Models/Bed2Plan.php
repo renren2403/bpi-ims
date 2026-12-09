@@ -1,5 +1,5 @@
 <?php
-
+#Bed2Plan.php
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
@@ -53,6 +53,8 @@ class Bed2Plan extends Model
         'm11_target',
         'm12_target',
         'status',
+        'baseline_version',
+        'original_annual_target',
         'remarks',
         'submitted_by',
         'head_approved_by',
@@ -63,6 +65,8 @@ class Bed2Plan extends Model
     {
         return [
             'year' => 'integer',
+            'baseline_version' => 'integer',
+            'original_annual_target' => 'decimal:2',
             'annual_target' => 'decimal:2',
             'q1_target' => 'decimal:2',
             'q2_target' => 'decimal:2',
@@ -121,6 +125,32 @@ class Bed2Plan extends Model
     public function comments(): HasMany
     {
         return $this->hasMany(Bed2PlanComment::class);
+    }
+
+    public function amendments(): HasMany
+    {
+        return $this->hasMany(Bed2PlanAmendment::class)
+            ->orderByDesc('to_version')
+            ->orderByDesc('id');
+    }
+
+    public function hasPendingAmendment(): bool
+    {
+        if ($this->relationLoaded('amendments')) {
+            return $this->amendments->contains(fn (Bed2PlanAmendment $a): bool => $a->isOpen());
+        }
+
+        return $this->amendments()
+            ->whereIn('status', [
+                Bed2PlanAmendment::STATUS_PENDING_HEAD,
+                Bed2PlanAmendment::STATUS_HEAD_ENDORSED,
+            ])
+            ->exists();
+    }
+
+    public function versionLabel(): string
+    {
+        return 'v'.max(1, (int) ($this->baseline_version ?? 1));
     }
 
     /**

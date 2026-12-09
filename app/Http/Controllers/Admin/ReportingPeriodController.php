@@ -1,7 +1,5 @@
 <?php
-
-// ReportingPeriodController.php
-
+#ReportingPeriodController.php
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
@@ -124,6 +122,17 @@ class ReportingPeriodController extends Controller
             $sentCount = $this->broadcastPeriodNotification($period, isReminder: false);
         }
 
+        try {
+            AuditLog::record(
+                action: 'reporting_period.created',
+                auditable: $period,
+                newValues: $this->snapshotPeriod($period),
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         $statusMsg = 'Reporting cycle period created successfully!';
         if ($sentCount > 0) {
             $statusMsg .= " Cycle opening notice sent to {$sentCount} OU Head(s) & Encoder(s).";
@@ -183,6 +192,7 @@ class ReportingPeriodController extends Controller
         }
 
         $previousStatus = $reportingPeriod->status;
+        $oldSnapshot = $this->snapshotPeriod($reportingPeriod);
 
         $reportingPeriod->update([
             'year' => $validated['year'],
@@ -194,6 +204,19 @@ class ReportingPeriodController extends Controller
             'status' => $validated['status'],
             'remarks' => $validated['remarks'] ?? null,
         ]);
+        $reportingPeriod->refresh();
+
+        try {
+            AuditLog::record(
+                action: 'reporting_period.updated',
+                auditable: $reportingPeriod,
+                oldValues: $oldSnapshot,
+                newValues: $this->snapshotPeriod($reportingPeriod),
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         $sentCount = 0;
         if ($previousStatus !== 'open' && $reportingPeriod->status === 'open') {
@@ -209,9 +232,14 @@ class ReportingPeriodController extends Controller
             ->with('status', $statusMsg);
     }
 
-    public function toggleActive(ReportingPeriod $reportingPeriod): RedirectResponse
+    public function toggleActive(Request $request, ReportingPeriod $reportingPeriod): RedirectResponse
     {
         $this->authorizeAccess();
+
+        $oldSnapshot = [
+            'is_active' => (bool) $reportingPeriod->is_active,
+            'status' => $reportingPeriod->status,
+        ];
 
         if ($reportingPeriod->is_active) {
             $reportingPeriod->update([
@@ -243,6 +271,21 @@ class ReportingPeriodController extends Controller
             if ($sentCount > 0) {
                 $message .= " Opening notice sent to {$sentCount} OU Head(s) & Encoder(s).";
             }
+        }
+
+        try {
+            AuditLog::record(
+                action: 'reporting_period.status_toggled',
+                auditable: $reportingPeriod,
+                oldValues: $oldSnapshot,
+                newValues: [
+                    'is_active' => (bool) $reportingPeriod->is_active,
+                    'status' => $reportingPeriod->status,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
         }
 
         return redirect()->route('admin.reporting-periods.index')->with('status', $message);
@@ -282,7 +325,7 @@ class ReportingPeriodController extends Controller
         return back()->with('status', "Monthly accomplishment reminder sent to {$sentCount} active OU Head(s) & Encoder(s) for '{$reportingPeriod->name}'.");
     }
 
-    public function destroy(ReportingPeriod $reportingPeriod)
+    public function destroy(Request $request, ReportingPeriod $reportingPeriod)
     {
         $this->authorizeAccess();
 
@@ -291,11 +334,40 @@ class ReportingPeriodController extends Controller
                 ->withErrors(['error' => 'Cannot delete this reporting cycle because it already contains linked division monthly accomplishment submissions.']);
         }
 
+        $oldSnapshot = $this->snapshotPeriod($reportingPeriod);
         $name = $reportingPeriod->name;
         $reportingPeriod->delete();
 
+        try {
+            AuditLog::record(
+                action: 'reporting_period.deleted',
+                auditable: $reportingPeriod,
+                oldValues: $oldSnapshot,
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         return redirect()->route('admin.reporting-periods.index')
             ->with('status', "Reporting cycle '{$name}' has been deleted.");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshotPeriod(ReportingPeriod $period): array
+    {
+        return [
+            'year' => (int) $period->year,
+            'month' => (int) $period->month,
+            'name' => $period->name,
+            'status' => $period->status,
+            'is_active' => (bool) $period->is_active,
+            'window_start' => $period->window_start?->toDateTimeString(),
+            'window_end' => $period->window_end?->toDateTimeString(),
+            'remarks' => $period->remarks,
+        ];
     }
 
     private function broadcastPeriodNotification(ReportingPeriod $period, bool $isReminder): int

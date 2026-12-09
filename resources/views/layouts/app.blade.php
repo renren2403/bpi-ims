@@ -6,37 +6,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title', 'Command Center') &bull; BPI-IPMS Portal</title>
-    <link rel="icon" type="image/png" href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <link rel="shortcut icon" type="image/png"
-        href="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        botanic: {
-                            50: '#ecfdf5',
-                            100: '#d1fae5',
-                            500: '#10b981',
-                            600: '#059669',
-                            700: '#047857',
-                            800: '#065f46',
-                            900: '#064e3b',
-                            950: '#022c22'
-                        }
-                    },
-                    fontFamily: {
-                        sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet">
+    <link rel="icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/bpi-logo.png') }}">
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -99,7 +71,7 @@
                 class="h-16 flex items-center px-5 gap-3 border-b border-slate-100 hover:bg-slate-50/50 transition">
                 <div
                     class="w-10 h-10 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shadow-sm shrink-0">
-                    <img src="https://buplant.da.gov.ph/wp-content/uploads/2024/03/DA-BPI-312313.png" alt="BPI Logo"
+                    <img src="{{ asset('images/bpi-logo.png') }}" alt="BPI Logo"
                         class="w-full h-full object-contain">
                 </div>
                 <div>
@@ -287,6 +259,18 @@
                                 </div>
                                 <span
                                     class="px-2 py-0.5 text-[10px] font-extrabold rounded-full {{ $sidebarActivePeriod ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500' }}">{{ $sidebarMonthBadge }}</span>
+                            </a>
+                            <a href="{{ route('quarterly-reports.index') }}"
+                                class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition {{ request()->routeIs('quarterly-reports.*') ? 'bg-emerald-50 text-emerald-800 shadow-sm border border-emerald-200/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                <div class="flex items-center gap-2.5">
+                                    <svg class="w-4 h-4 {{ request()->routeIs('quarterly-reports.*') ? 'text-emerald-600' : 'text-slate-400' }}"
+                                        fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                    <span>Quarterly BAR-1</span>
+                                </div>
+                                <span class="px-1.5 py-0.5 text-[9.5px] font-extrabold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">BAR-1</span>
                             </a>
                         @endif
 
@@ -484,6 +468,18 @@
                                     <span>Audit & Security Logs</span>
                                 </a>
                             @endif
+
+                            @if ($sidebarUser?->hasAnyRole(['superadmin', 'admin']))
+                                <a href="{{ route('admin.system-health.index') }}"
+                                    class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition {{ request()->routeIs('admin.system-health.*') ? 'bg-emerald-50 text-emerald-800 shadow-sm border border-emerald-200/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                    <svg class="w-4 h-4 {{ request()->routeIs('admin.system-health.*') ? 'text-emerald-600' : 'text-slate-400' }}"
+                                        fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+                                    </svg>
+                                    <span>System Health &amp; Ops</span>
+                                </a>
+                            @endif
                         </nav>
                     </div>
                 @endif
@@ -622,6 +618,96 @@
                     <span id="app-pst-clock">PST Manila</span>
                 </div>
 
+                @php
+                    $topbarUnreadCount = 0;
+                    $topbarNotifications = collect();
+                    try {
+                        $bellUser = Auth::user();
+                        if ($bellUser && \Illuminate\Support\Facades\Schema::hasTable('notifications')) {
+                            $topbarUnreadCount = $bellUser->unreadNotifications()->count();
+                            $topbarNotifications = $bellUser->notifications()->latest()->limit(10)->get();
+                        }
+                    } catch (\Throwable) {
+                        $topbarUnreadCount = 0;
+                        $topbarNotifications = collect();
+                    }
+                @endphp
+                <div class="relative" id="appNotificationBellShell">
+                    <button type="button" id="appNotificationBellBtn" onclick="toggleNotificationDropdown()"
+                        aria-haspopup="true"
+                        aria-expanded="false"
+                        title="Notifications"
+                        class="relative w-9 h-9 rounded-xl bg-slate-100/80 hover:bg-slate-200/70 border border-slate-200/80 flex items-center justify-center text-slate-600 hover:text-emerald-700 transition focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        <span id="appNotificationUnreadBadge"
+                            class="{{ $topbarUnreadCount > 0 ? '' : 'hidden ' }}absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-black flex items-center justify-center shadow-xs">
+                            {{ $topbarUnreadCount > 99 ? '99+' : $topbarUnreadCount }}
+                        </span>
+                    </button>
+
+                    <div id="appNotificationDropdown"
+                        class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden z-50">
+                        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-black text-slate-900">Notifications</span>
+                                <span id="appNotificationDropdownCount"
+                                    class="px-2 py-0.5 rounded-full text-[10px] font-extrabold {{ $topbarUnreadCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600' }}">
+                                    {{ $topbarUnreadCount }} unread
+                                </span>
+                            </div>
+                            <button type="button" id="appNotificationMarkAllBtn" onclick="markAllNotificationsRead()"
+                                class="{{ $topbarUnreadCount > 0 ? '' : 'hidden ' }}text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline">
+                                Mark all read
+                            </button>
+                        </div>
+
+                        <div id="appNotificationList" class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                            @forelse ($topbarNotifications as $notif)
+                                @php
+                                    $nData = $notif->data ?? [];
+                                    $nUnread = $notif->read_at === null;
+                                    $nTone = $nData['tone'] ?? 'sky';
+                                    $nDot = match ($nTone) {
+                                        'emerald' => 'bg-emerald-500',
+                                        'rose' => 'bg-rose-500',
+                                        'amber' => 'bg-amber-500',
+                                        'indigo' => 'bg-indigo-500',
+                                        default => 'bg-sky-500',
+                                    };
+                                @endphp
+                                <form method="POST" action="{{ route('notifications.read', $notif->id) }}">
+                                    @csrf
+                                    <button type="submit"
+                                        class="w-full text-left px-4 py-3 flex items-start gap-2.5 transition {{ $nUnread ? 'bg-emerald-50/40 hover:bg-emerald-50/80' : 'bg-white hover:bg-slate-50' }}">
+                                        <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 {{ $nUnread ? $nDot : 'bg-slate-300' }}"></span>
+                                        <div class="min-w-0 flex-1">
+                                            <p class="text-xs font-extrabold text-slate-900 truncate">{{ $nData['title'] ?? 'Workflow Alert' }}</p>
+                                            @if (! empty($nData['body']))
+                                                <p class="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{{ $nData['body'] }}</p>
+                                            @endif
+                                            <p class="text-[10px] text-slate-400 font-semibold mt-1">{{ $notif->created_at?->diffForHumans() }}</p>
+                                        </div>
+                                    </button>
+                                </form>
+                            @empty
+                                <div class="p-6 text-center text-xs text-slate-400">
+                                    No notifications yet.
+                                </div>
+                            @endforelse
+                        </div>
+
+                        <div class="px-4 py-2.5 border-t border-slate-100 bg-slate-50/60 text-center">
+                            <a href="{{ route('notifications.index') }}"
+                                class="text-[11px] font-extrabold text-emerald-700 hover:text-emerald-900 hover:underline">
+                                View All Notifications &rarr;
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
                 <span
                     class="font-bold text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
                     {{ Auth::user()->operatingUnit?->name ?? 'Central Planning Office' }}
@@ -677,6 +763,50 @@
         }
         setInterval(updatePST, 1000);
         updatePST();
+
+        function toggleNotificationDropdown() {
+            const panel = document.getElementById('appNotificationDropdown');
+            const btn = document.getElementById('appNotificationBellBtn');
+            if (!panel || !btn) return;
+            const willOpen = panel.classList.contains('hidden');
+            panel.classList.toggle('hidden', !willOpen);
+            btn.setAttribute('aria-expanded', String(willOpen));
+        }
+
+        async function markAllNotificationsRead() {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
+            try {
+                const res = await fetch(@json(route('notifications.read-all')), {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                    },
+                });
+                if (!res.ok) return;
+                document.getElementById('appNotificationUnreadBadge')?.classList.add('hidden');
+                const countPill = document.getElementById('appNotificationDropdownCount');
+                if (countPill) {
+                    countPill.textContent = '0 unread';
+                    countPill.className = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-200 text-slate-600';
+                }
+                document.getElementById('appNotificationMarkAllBtn')?.classList.add('hidden');
+                document.querySelectorAll('#appNotificationList button').forEach((btn) => {
+                    btn.classList.remove('bg-emerald-50/40', 'hover:bg-emerald-50/80');
+                    btn.classList.add('bg-white', 'hover:bg-slate-50');
+                });
+            } catch (e) {}
+        }
+
+        document.addEventListener('click', function(e) {
+            const shell = document.getElementById('appNotificationBellShell');
+            const panel = document.getElementById('appNotificationDropdown');
+            const btn = document.getElementById('appNotificationBellBtn');
+            if (shell && panel && !panel.classList.contains('hidden') && !shell.contains(e.target)) {
+                panel.classList.add('hidden');
+                if (btn) btn.setAttribute('aria-expanded', 'false');
+            }
+        });
     </script>
 
     <!-- Universal Tooltip for Truncated Texts & Items with Tooltips -->

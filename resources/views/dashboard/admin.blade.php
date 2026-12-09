@@ -69,6 +69,11 @@
             </div>
         </div>
 
+        @include('dashboard.partials._analytics-control-bar', [
+            'routeName' => 'admin.dashboard',
+            'barTitle' => 'Admin Data Control Bar',
+        ])
+
         <!-- ROW 1: 4 KPI METRIC TILES -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <!-- Tile 1: Baseline Delivery Rate -->
@@ -459,7 +464,8 @@
 
         </div>
 
-        <!-- ROW 3: 14-OU x 12-MONTH COMPLIANCE GRID & BUREAU ROLLUP -->
+        <!-- ROW 3: VISUAL ANALYTICS CHARTS, 14-OU x 12-MONTH COMPLIANCE GRID & BUREAU ROLLUP -->
+        @include('dashboard.partials._analytics-charts')
         @include('dashboard.partials._ou-compliance-grid')
         @include('dashboard.partials._bureau-monthly-rollup')
 

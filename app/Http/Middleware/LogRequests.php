@@ -1,5 +1,5 @@
 <?php
-
+#LogRequests.php
 namespace App\Http\Middleware;
 
 use Closure;
@@ -48,9 +48,18 @@ class LogRequests
 
         // Include sanitized payload for state-changing operations
         $context = [];
-        if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'])) {
-            $payload = $request->except(['password', 'password_confirmation', '_token', '_method']);
-            if (!empty($payload)) {
+        if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            $payload = $request->except([
+                'password',
+                'password_confirmation',
+                'current_password',
+                'new_password',
+                'new_password_confirmation',
+                'token',
+                '_token',
+                '_method',
+            ]);
+            if (! empty($payload)) {
                 $context['payload'] = $payload;
             }
         }

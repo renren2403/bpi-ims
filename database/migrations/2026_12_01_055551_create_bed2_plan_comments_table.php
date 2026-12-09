@@ -1,5 +1,5 @@
 <?php
-
+#create_bed2_plan_comments_table.php
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;

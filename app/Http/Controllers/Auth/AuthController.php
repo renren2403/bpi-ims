@@ -1,6 +1,5 @@
 <?php
-
-// AuthController.php
+#AuthController.php
 
 namespace App\Http\Controllers\Auth;
 
@@ -46,8 +45,25 @@ class AuthController extends Controller
         ]);
 
         $user = User::where('email', $credentials['email'])->first();
-
+        
         if ($user && ($accessError = $this->accountAccessError($user))) {
+            try {
+                AuditLog::record(
+                    action: 'auth.login_failed',
+                    auditable: $user,
+                    newValues: [
+                        'email' => $credentials['email'],
+                        'reason' => 'account_restricted',
+                        'approval_status' => $user->approval_status,
+                        'is_active' => (bool) $user->is_active,
+                    ],
+                    request: $request,
+                    userId: $user->id
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+
             return back()->withErrors([
                 'email' => $accessError,
             ])->onlyInput('email');
@@ -80,6 +96,21 @@ class AuthController extends Controller
             }
 
             return $this->redirectUserByRole($authenticatedUser);
+        }
+
+        try {
+            AuditLog::record(
+                action: 'auth.login_failed',
+                auditable: $user,
+                newValues: [
+                    'email' => $credentials['email'],
+                    'reason' => 'invalid_credentials',
+                ],
+                request: $request,
+                userId: $user?->id
+            );
+        } catch (Throwable $e) {
+            report($e);
         }
 
         return back()->withErrors([
@@ -291,11 +322,45 @@ class AuthController extends Controller
         ]);
         $user = User::where('email', $validated['email'])->first();
         if ($user && ($accessError = $this->accountAccessError($user))) {
+            try {
+                AuditLog::record(
+                    action: 'auth.password_reset_requested',
+                    auditable: $user,
+                    newValues: [
+                        'email' => $validated['email'],
+                        'outcome' => 'blocked',
+                        'reason' => 'account_restricted',
+                        'approval_status' => $user->approval_status,
+                        'is_active' => (bool) $user->is_active,
+                    ],
+                    request: $request,
+                    userId: $user->id
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+
             return back()->withErrors([
                 'email' => $accessError,
             ])->onlyInput('email');
         }
         $status = PasswordBroker::sendResetLink($validated);
+
+        try {
+            AuditLog::record(
+                action: 'auth.password_reset_requested',
+                auditable: $user,
+                newValues: [
+                    'email' => $validated['email'],
+                    'outcome' => $status === PasswordBroker::RESET_LINK_SENT ? 'sent' : 'failed',
+                ],
+                request: $request,
+                userId: $user?->id
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         return $status === PasswordBroker::RESET_LINK_SENT
             ? back()->with('status', __($status))
             : back()->withInput($request->only('email'))
@@ -337,6 +402,20 @@ class AuthController extends Controller
             }
         );
         if ($status === PasswordBroker::PASSWORD_RESET) {
+            try {
+                AuditLog::record(
+                    action: 'auth.password_reset_completed',
+                    auditable: $user,
+                    newValues: [
+                        'email' => $request->input('email'),
+                    ],
+                    request: $request,
+                    userId: $user?->id
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+
             if ($user) {
                 try {
                     Mail::to($user->email)->send(new PasswordChangedMail($user, now()->format('F j, Y g:i A'), $request->ip()));
@@ -346,6 +425,22 @@ class AuthController extends Controller
             }
             return redirect()->route('login')->with('status', __($status));
         }
+
+        try {
+            AuditLog::record(
+                action: 'auth.password_reset_failed',
+                auditable: $user,
+                newValues: [
+                    'email' => $request->input('email'),
+                    'reason' => $status,
+                ],
+                request: $request,
+                userId: $user?->id
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         return back()->withInput($request->only('email'))
             ->withErrors(['email' => __($status)]);
     }

@@ -1,5 +1,5 @@
 <?php
-
+#Bed2PlanController.php
 namespace App\Http\Controllers;
 
 use App\Mail\Bed2SubmittedToHeadMail;
@@ -8,12 +8,16 @@ use App\Mail\WorkflowNotifier;
 use App\Models\AuditLog;
 use App\Models\Bed2DraftComment;
 use App\Models\Bed2Plan;
+use App\Models\Bed2PlanAmendment;
 use App\Models\Bed2PlanComment;
 use App\Models\FundSource;
 use App\Models\OperatingUnit;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
 use App\Models\User;
+use App\Services\Spreadsheet\Ims2026WorkbookExporter;
+use App\Services\Spreadsheet\XlsxReader;
+use App\Services\Spreadsheet\XlsxWorkbook;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,6 +27,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -41,6 +46,7 @@ class Bed2PlanController extends Controller
             'headApprovedBy',
             'pmoApprovedBy',
             'comments.user',
+            'amendments',
         ]);
         // Role-based data isolation
         if (! $currentUser->can('bed2.manage_all_units') && ! $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up'])) {
@@ -115,6 +121,12 @@ class Bed2PlanController extends Controller
         $scopedOuId = ($currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']))
             ? ($request->filled('operating_unit_id') ? (int) $request->input('operating_unit_id') : null)
             : $currentUser->operating_unit_id;
+        $scopedDistinctFundSourceCount = $scopedOuId
+            ? Bed2Plan::where('operating_unit_id', $scopedOuId)
+                ->where('year', $year)
+                ->distinct('fund_source_id')
+                ->count('fund_source_id')
+            : 0;
         $hasPendingHeadComments = $this->hasPendingReviewComments($pendingHeadForComments, $scopedOuId, $year, $selectedFundSourceId);
 
         $overallComment = $scopedOuId
@@ -141,6 +153,16 @@ class Bed2PlanController extends Controller
             ->get();
         $allScopedCellCommentsCount = $scopedUnitPlanComments->sum(fn (Bed2Plan $p): int => $p->comments->count());
 
+        $pendingAmendmentsCount = Bed2PlanAmendment::query()
+            ->where('year', $year)
+            ->whereIn('status', [
+                Bed2PlanAmendment::STATUS_PENDING_HEAD,
+                Bed2PlanAmendment::STATUS_HEAD_ENDORSED,
+            ])
+            ->when($scopedOuId, fn ($q) => $q->where('operating_unit_id', $scopedOuId))
+            ->when($selectedFundSourceId, fn ($q) => $q->where('fund_source_id', $selectedFundSourceId))
+            ->count();
+
         return view('bed2-plans.index', compact(
             'plans',
             'metrics',
@@ -155,7 +177,9 @@ class Bed2PlanController extends Controller
             'hasPendingReturnRemarks',
             'pendingReturnRemarkText',
             'scopedUnitPlanComments',
-            'allScopedCellCommentsCount'
+            'allScopedCellCommentsCount',
+            'scopedDistinctFundSourceCount',
+            'pendingAmendmentsCount'
         ));
     }
 
@@ -201,6 +225,10 @@ class Bed2PlanController extends Controller
             ->orderBy('pap_id')
             ->orderBy('id')
             ->get();
+        $lockedPlans = $existingPlans->filter(fn (Bed2Plan $plan): bool => ! $plan->isEditable());
+        $hasLockedPlans = $lockedPlans->isNotEmpty();
+        $lockedStatusLabels = $lockedPlans->map(fn (Bed2Plan $plan): string => $plan->statusLabel())->unique()->values()->all();
+        $isSheetLockedForUser = ! $isPrivileged && $hasLockedPlans;
         $existingIndicatorIds = $existingPlans->pluck('performance_indicator_id')->all();
         $ouFundSourceCounts = $defaultOuId
             ? Bed2Plan::where('operating_unit_id', $defaultOuId)
@@ -277,7 +305,11 @@ class Bed2PlanController extends Controller
             'existingPlans',
             'existingIndicatorIds',
             'catalog',
-            'overallComment'
+            'overallComment',
+            'isPrivileged',
+            'hasLockedPlans',
+            'lockedStatusLabels',
+            'isSheetLockedForUser'
         ));
     }
 
@@ -325,7 +357,18 @@ class Bed2PlanController extends Controller
             ]);
             $targetYear = (int) $validated['year'];
             $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
+            $hasLockedPlans = Bed2Plan::where('operating_unit_id', $ouId)
+                ->where('year', $targetYear)
+                ->where('fund_source_id', $fundSourceId)
+                ->whereNotIn('status', ['draft', 'returned'])
+                ->exists();
+
+            if (! $isPrivileged && $hasLockedPlans) {
+                return back()->with('error', 'This Funding Source BED-2 is already submitted or approved and cannot be modified by encoders. Switch to another Funding Source or wait for revision return.');
+            }
+
             $createdCount = 0;
+            $preservedLockedCount = 0;
             foreach ($validated['plans'] as $planData) {
                 // Resolve or create PAP if pap_id is null or empty
                 $papId = ! empty($planData['pap_id']) ? (int) $planData['pap_id'] : null;
@@ -353,7 +396,8 @@ class Bed2PlanController extends Controller
                 }
 
                 // Resolve or create Performance Indicator
-                $indId = $planData['performance_indicator_id'] ?? null;
+                $indId = ! empty($planData['performance_indicator_id']) ? (int) $planData['performance_indicator_id'] : null;
+                $previousScopedPlan = null;
                 if (! $indId) {
                     $indCode = ! empty($planData['indicator_code'])
                         ? strtoupper(trim($planData['indicator_code']))
@@ -394,8 +438,54 @@ class Bed2PlanController extends Controller
                         if (! empty($planData['indicator_name'])) {
                             $indUpdates['name'] = trim($planData['indicator_name']);
                         }
-                        if (! empty($indUpdates)) {
-                            $indicator->update($indUpdates);
+
+                        $actualChanges = [];
+                        foreach ($indUpdates as $field => $value) {
+                            $currentValue = $indicator->{$field};
+                            $normalizedCurrent = ($currentValue !== null && $currentValue !== '') ? trim((string) $currentValue) : null;
+                            if ($normalizedCurrent !== $value) {
+                                $actualChanges[$field] = $value;
+                            }
+                        }
+
+                        if (! empty($actualChanges)) {
+                            $isSharedWithOtherPlan = Bed2Plan::where('performance_indicator_id', $indicator->id)
+                                ->where(function ($q) use ($ouId, $targetYear, $fundSourceId): void {
+                                    $q->where('operating_unit_id', '!=', $ouId)
+                                        ->orWhere('year', '!=', $targetYear)
+                                        ->orWhere('fund_source_id', '!=', $fundSourceId);
+                                })
+                                ->exists();
+
+                            if (! $isSharedWithOtherPlan) {
+                                $indicator->update($actualChanges);
+                            } else {
+                                $previousScopedPlan = Bed2Plan::where('operating_unit_id', $ouId)
+                                    ->where('performance_indicator_id', $indicator->id)
+                                    ->where('year', $targetYear)
+                                    ->where('fund_source_id', $fundSourceId)
+                                    ->first();
+
+                                $mergedLookup = [
+                                    'pap_id' => $papId,
+                                    'operating_unit_id' => $ouId,
+                                    'sub_program' => array_key_exists('sub_program', $indUpdates) ? $indUpdates['sub_program'] : $indicator->sub_program,
+                                    'sub_group' => array_key_exists('sub_group', $indUpdates) ? $indUpdates['sub_group'] : $indicator->sub_group,
+                                    'activity' => array_key_exists('activity', $indUpdates) ? $indUpdates['activity'] : $indicator->activity,
+                                    'sub_activity' => array_key_exists('sub_activity', $indUpdates) ? $indUpdates['sub_activity'] : $indicator->sub_activity,
+                                    'name' => $indUpdates['name'] ?? $indicator->name,
+                                ];
+
+                                $clonedIndicator = PerformanceIndicator::firstOrCreate(
+                                    $mergedLookup,
+                                    [
+                                        'code' => ($pap ? $pap->code.'-IND-' : 'IND-').strtoupper(Str::random(6)),
+                                        'type' => $planData['indicator_type'] ?? $indicator->type ?? 'output',
+                                        'is_active' => true,
+                                    ]
+                                );
+                                $indId = $clonedIndicator->id;
+                            }
                         }
                     }
                 }
@@ -405,38 +495,59 @@ class Bed2PlanController extends Controller
                 }
                 $targetMode = $planData['target_mode'] ?? Bed2Plan::MODE_CUMULATIVE;
                 $qTargets = Bed2Plan::computeQuarterTargets($mTargets, $targetMode);
-                $plan = Bed2Plan::updateOrCreate(
-                    [
+
+                $existingPlan = Bed2Plan::where('operating_unit_id', $ouId)
+                    ->where('performance_indicator_id', $indId)
+                    ->where('year', $targetYear)
+                    ->where('fund_source_id', $fundSourceId)
+                    ->first()
+                    ?? $previousScopedPlan;
+
+                $preserveLockedStatus = $isPrivileged && $existingPlan && ! $existingPlan->isEditable();
+                $targetStatus = $preserveLockedStatus ? $existingPlan->status : 'draft';
+                if ($preserveLockedStatus) {
+                    $preservedLockedCount++;
+                }
+                $targetSubmittedBy = ($existingPlan && $existingPlan->submitted_by)
+                    ? $existingPlan->submitted_by
+                    : $currentUser->id;
+
+                $planAttributes = [
+                    'pap_id' => $papId,
+                    'performance_indicator_id' => $indId,
+                    'annual_target' => (float) $planData['annual_target'],
+                    'target_mode' => $targetMode,
+                    'q1_target' => $qTargets['q1_target'],
+                    'q2_target' => $qTargets['q2_target'],
+                    'q3_target' => $qTargets['q3_target'],
+                    'q4_target' => $qTargets['q4_target'],
+                    'm1_target' => $mTargets['m1_target'],
+                    'm2_target' => $mTargets['m2_target'],
+                    'm3_target' => $mTargets['m3_target'],
+                    'm4_target' => $mTargets['m4_target'],
+                    'm5_target' => $mTargets['m5_target'],
+                    'm6_target' => $mTargets['m6_target'],
+                    'm7_target' => $mTargets['m7_target'],
+                    'm8_target' => $mTargets['m8_target'],
+                    'm9_target' => $mTargets['m9_target'],
+                    'm10_target' => $mTargets['m10_target'],
+                    'm11_target' => $mTargets['m11_target'],
+                    'm12_target' => $mTargets['m12_target'],
+                    'remarks' => $planData['remarks'] ?? null,
+                    'status' => $targetStatus,
+                    'submitted_by' => $targetSubmittedBy,
+                ];
+
+                if ($existingPlan) {
+                    $existingPlan->update($planAttributes);
+                    $plan = $existingPlan;
+                } else {
+                    $plan = Bed2Plan::create(array_merge([
                         'operating_unit_id' => $ouId,
-                        'performance_indicator_id' => $indId,
                         'year' => $targetYear,
                         'fund_source_id' => $fundSourceId,
-                    ],
-                    [
-                        'pap_id' => $papId,
-                        'annual_target' => (float) $planData['annual_target'],
-                        'target_mode' => $targetMode,
-                        'q1_target' => $qTargets['q1_target'],
-                        'q2_target' => $qTargets['q2_target'],
-                        'q3_target' => $qTargets['q3_target'],
-                        'q4_target' => $qTargets['q4_target'],
-                        'm1_target' => $mTargets['m1_target'],
-                        'm2_target' => $mTargets['m2_target'],
-                        'm3_target' => $mTargets['m3_target'],
-                        'm4_target' => $mTargets['m4_target'],
-                        'm5_target' => $mTargets['m5_target'],
-                        'm6_target' => $mTargets['m6_target'],
-                        'm7_target' => $mTargets['m7_target'],
-                        'm8_target' => $mTargets['m8_target'],
-                        'm9_target' => $mTargets['m9_target'],
-                        'm10_target' => $mTargets['m10_target'],
-                        'm11_target' => $mTargets['m11_target'],
-                        'm12_target' => $mTargets['m12_target'],
-                        'remarks' => $planData['remarks'] ?? null,
-                        'status' => 'draft',
-                        'submitted_by' => $currentUser->id,
-                    ]
-                );
+                    ], $planAttributes));
+                }
 
                 $createdCount++;
             }
@@ -456,11 +567,15 @@ class Bed2PlanController extends Controller
                 report($e);
             }
 
+            $statusMessage = $preservedLockedCount > 0
+                ? "Successfully saved {$createdCount} target plan(s) (existing review/approval statuses preserved)."
+                : "Successfully encoded {$createdCount} target plan(s) in Draft status!";
+
             return redirect()->route('bed2-plans.index', [
                 'year' => $targetYear,
                 'operating_unit_id' => $ouId,
                 'fund_source_id' => $fundSourceId,
-            ])->with('status', "Successfully encoded {$createdCount} target plan(s) in Draft status!");
+            ])->with('status', $statusMessage);
         }
         $singleFundSourceId = FundSource::resolveId($request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null);
         // 2. Single Plan Creation (Legacy / Fallback)
@@ -499,6 +614,17 @@ class Bed2PlanController extends Controller
         ], [
             'performance_indicator_id.unique' => 'A BED-2 plan for this Performance Indicator, Operating Unit, and Funding Source already exists for the selected year.',
         ]);
+
+        $hasLockedPlans = Bed2Plan::where('operating_unit_id', $ouId)
+            ->where('year', (int) $validated['year'])
+            ->where('fund_source_id', $singleFundSourceId)
+            ->whereNotIn('status', ['draft', 'returned'])
+            ->exists();
+
+        if (! $isPrivileged && $hasLockedPlans) {
+            return back()->with('error', 'This Funding Source BED-2 is already submitted or approved and cannot be modified by encoders.');
+        }
+
         $mTargets = [];
         for ($i = 1; $i <= 12; $i++) {
             $mTargets["m{$i}_target"] = (float) ($validated["m{$i}_target"] ?? 0);
@@ -912,11 +1038,52 @@ class Bed2PlanController extends Controller
         return back()->with('status', 'Target plan approved! Annual baseline is now officially locked for accomplishment reporting.');
     }
 
+    /**
+     * Dry-run preview for Start-of-Year BED-2 target initialization.
+     */
+    public function previewRollover(Request $request): JsonResponse
+    {
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        $validated = $request->validate([
+            'year' => ['required', 'integer', 'min:2020', 'max:2099'],
+            'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
+            'fund_source_id' => ['nullable', 'exists:fund_sources,id'],
+            'source_year' => ['nullable', 'integer', 'min:2020', 'max:2099'],
+            'copy_targets' => ['nullable', 'boolean'],
+        ]);
+
+        $targetYear = (int) $validated['year'];
+        $fundSourceId = FundSource::resolveId(! empty($validated['fund_source_id']) ? (int) $validated['fund_source_id'] : null);
+        $sourceYear = (int) ($validated['source_year'] ?? ($targetYear - 1));
+        $copyTargets = $request->boolean('copy_targets', false);
+        $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator']);
+        $ouId = ($isPrivileged && ! empty($validated['operating_unit_id']))
+            ? (int) $validated['operating_unit_id']
+            : $currentUser->operating_unit_id;
+
+        if (! $ouId) {
+            return response()->json(['message' => 'Please specify an operating unit to preview.'], 422);
+        }
+
+        $plan = $this->computeRolloverPlan((int) $ouId, $targetYear, $sourceYear, $fundSourceId, $copyTargets);
+
+        return response()->json([
+            'operating_unit' => "{$plan['operating_unit']->name} ({$plan['operating_unit']->code})",
+            'fund_source' => $plan['fund_source'] ? "[{$plan['fund_source']->code}] {$plan['fund_source']->name}" : FundSource::DEFAULT_CODE,
+            'target_year' => $targetYear,
+            'source_label' => $plan['source_label'],
+            'copy_targets' => $copyTargets,
+            'will_create_count' => $plan['will_create_count'],
+            'already_exists_count' => $plan['already_exists_count'],
+            'sample_indicators' => $plan['sample_indicators'],
+        ]);
+    }
+
     public function rolloverYear(Request $request): RedirectResponse
     {
         /** @var User $currentUser */
         $currentUser = Auth::user();
-        // 1. Validate inputs
         $validated = $request->validate([
             'year' => ['required', 'integer', 'min:2020', 'max:2099'],
             'operating_unit_id' => ['nullable', 'exists:operating_units,id'],
@@ -935,80 +1102,17 @@ class Bed2PlanController extends Controller
         if (! $ouId) {
             return back()->with('error', 'Please specify an operating unit to initialize.');
         }
-        $operatingUnit = OperatingUnit::findOrFail($ouId);
-        // 3. Find existing indicators already encoded for the target year + fund source (to avoid duplicates)
-        $existingIndicatorIds = Bed2Plan::where('operating_unit_id', $ouId)
-            ->where('year', $targetYear)
-            ->where('fund_source_id', $fundSourceId)
-            ->pluck('performance_indicator_id')
-            ->all();
-        // 4. Source indicators: Try previous fiscal year + same fund source first; fallback to all active indicators in catalog
-        $sourcePlans = Bed2Plan::where('operating_unit_id', $ouId)
-            ->where('year', $sourceYear)
-            ->where('fund_source_id', $fundSourceId)
-            ->get();
-        $indicatorsToCreate = collect();
-        if ($sourcePlans->isNotEmpty()) {
-            foreach ($sourcePlans as $src) {
-                if (! in_array($src->performance_indicator_id, $existingIndicatorIds)) {
-                    $indicatorsToCreate->push([
-                        'pap_id' => $src->pap_id,
-                        'performance_indicator_id' => $src->performance_indicator_id,
-                        'annual_target' => $copyTargets ? $src->annual_target : 0,
-                        'q1_target' => $copyTargets ? $src->q1_target : 0,
-                        'q2_target' => $copyTargets ? $src->q2_target : 0,
-                        'q3_target' => $copyTargets ? $src->q3_target : 0,
-                        'q4_target' => $copyTargets ? $src->q4_target : 0,
-                        'm1_target' => $copyTargets ? $src->m1_target : 0,
-                        'm2_target' => $copyTargets ? $src->m2_target : 0,
-                        'm3_target' => $copyTargets ? $src->m3_target : 0,
-                        'm4_target' => $copyTargets ? $src->m4_target : 0,
-                        'm5_target' => $copyTargets ? $src->m5_target : 0,
-                        'm6_target' => $copyTargets ? $src->m6_target : 0,
-                        'm7_target' => $copyTargets ? $src->m7_target : 0,
-                        'm8_target' => $copyTargets ? $src->m8_target : 0,
-                        'm9_target' => $copyTargets ? $src->m9_target : 0,
-                        'm10_target' => $copyTargets ? $src->m10_target : 0,
-                        'm11_target' => $copyTargets ? $src->m11_target : 0,
-                        'm12_target' => $copyTargets ? $src->m12_target : 0,
-                    ]);
-                }
-            }
-        } else {
-            // First-time initialization from active indicators catalog
-            $activeIndicators = PerformanceIndicator::where('is_active', true)->get();
-            foreach ($activeIndicators as $ind) {
-                if (! in_array($ind->id, $existingIndicatorIds)) {
-                    $indicatorsToCreate->push([
-                        'pap_id' => $ind->pap_id,
-                        'performance_indicator_id' => $ind->id,
-                        'annual_target' => 0,
-                        'q1_target' => 0,
-                        'q2_target' => 0,
-                        'q3_target' => 0,
-                        'q4_target' => 0,
-                        'm1_target' => 0,
-                        'm2_target' => 0,
-                        'm3_target' => 0,
-                        'm4_target' => 0,
-                        'm5_target' => 0,
-                        'm6_target' => 0,
-                        'm7_target' => 0,
-                        'm8_target' => 0,
-                        'm9_target' => 0,
-                        'm10_target' => 0,
-                        'm11_target' => 0,
-                        'm12_target' => 0,
-                    ]);
-                }
-            }
-        }
+
+        $plan = $this->computeRolloverPlan((int) $ouId, $targetYear, $sourceYear, $fundSourceId, $copyTargets);
+        $operatingUnit = $plan['operating_unit'];
+        $indicatorsToCreate = $plan['records'];
+
         if ($indicatorsToCreate->isEmpty()) {
             return back()->with('status', "All performance indicators are already initialized for {$operatingUnit->name} in FY {$targetYear}.");
         }
-        // 5. Create fresh draft plans
+
         $now = now();
-        $records = $indicatorsToCreate->map(function ($item) use ($ouId, $targetYear, $fundSourceId, $now) {
+        $records = $indicatorsToCreate->map(function (array $item) use ($ouId, $targetYear, $fundSourceId, $now): array {
             return array_merge($item, [
                 'operating_unit_id' => $ouId,
                 'year' => $targetYear,
@@ -1019,14 +1123,14 @@ class Bed2PlanController extends Controller
             ]);
         })->all();
         Bed2Plan::insert($records);
-        // 6. Record Audit Log
+
         try {
             AuditLog::record(
                 action: 'bed2.rollover',
                 auditable: $operatingUnit,
                 newValues: [
                     'year' => $targetYear,
-                    'source_year' => $sourcePlans->isNotEmpty() ? $sourceYear : 'catalog',
+                    'source_year' => $plan['used_source_plans'] ? $sourceYear : 'catalog',
                     'count' => count($records),
                 ],
                 request: $request
@@ -1034,9 +1138,120 @@ class Bed2PlanController extends Controller
         } catch (Throwable $e) {
             report($e);
         }
-        $sourceLabel = $sourcePlans->isNotEmpty() ? "FY {$sourceYear}" : 'the Active Bureau Catalog';
 
-        return back()->with('status', 'Successfully initialized '.count($records)." indicator target rows for {$operatingUnit->name} (FY {$targetYear}) from {$sourceLabel}!");
+        return back()->with('status', 'Successfully initialized '.count($records)." indicator target rows for {$operatingUnit->name} (FY {$targetYear}) from {$plan['source_label']}!");
+    }
+
+    /**
+     * Compute rollover candidate rows and skip counts without mutating the database.
+     *
+     * @return array<string, mixed>
+     */
+    private function computeRolloverPlan(
+        int $ouId,
+        int $targetYear,
+        int $sourceYear,
+        int $fundSourceId,
+        bool $copyTargets,
+    ): array {
+        $operatingUnit = OperatingUnit::findOrFail($ouId);
+        $fundSource = FundSource::find($fundSourceId);
+
+        $existingIndicatorIds = Bed2Plan::where('operating_unit_id', $ouId)
+            ->where('year', $targetYear)
+            ->where('fund_source_id', $fundSourceId)
+            ->pluck('performance_indicator_id')
+            ->all();
+
+        $sourcePlans = Bed2Plan::with('performanceIndicator')
+            ->where('operating_unit_id', $ouId)
+            ->where('year', $sourceYear)
+            ->where('fund_source_id', $fundSourceId)
+            ->get();
+
+        $records = collect();
+        $sampleIndicators = [];
+        $alreadyExistsCount = 0;
+
+        if ($sourcePlans->isNotEmpty()) {
+            foreach ($sourcePlans as $src) {
+                if (in_array($src->performance_indicator_id, $existingIndicatorIds, true)) {
+                    $alreadyExistsCount++;
+
+                    continue;
+                }
+                $records->push([
+                    'pap_id' => $src->pap_id,
+                    'performance_indicator_id' => $src->performance_indicator_id,
+                    'target_mode' => $src->target_mode ?: Bed2Plan::MODE_CUMULATIVE,
+                    'annual_target' => $copyTargets ? $src->annual_target : 0,
+                    'q1_target' => $copyTargets ? $src->q1_target : 0,
+                    'q2_target' => $copyTargets ? $src->q2_target : 0,
+                    'q3_target' => $copyTargets ? $src->q3_target : 0,
+                    'q4_target' => $copyTargets ? $src->q4_target : 0,
+                    'm1_target' => $copyTargets ? $src->m1_target : 0,
+                    'm2_target' => $copyTargets ? $src->m2_target : 0,
+                    'm3_target' => $copyTargets ? $src->m3_target : 0,
+                    'm4_target' => $copyTargets ? $src->m4_target : 0,
+                    'm5_target' => $copyTargets ? $src->m5_target : 0,
+                    'm6_target' => $copyTargets ? $src->m6_target : 0,
+                    'm7_target' => $copyTargets ? $src->m7_target : 0,
+                    'm8_target' => $copyTargets ? $src->m8_target : 0,
+                    'm9_target' => $copyTargets ? $src->m9_target : 0,
+                    'm10_target' => $copyTargets ? $src->m10_target : 0,
+                    'm11_target' => $copyTargets ? $src->m11_target : 0,
+                    'm12_target' => $copyTargets ? $src->m12_target : 0,
+                ]);
+                if (count($sampleIndicators) < 8) {
+                    $sampleIndicators[] = $src->performanceIndicator?->name ?? "Indicator #{$src->performance_indicator_id}";
+                }
+            }
+        } else {
+            $activeIndicators = PerformanceIndicator::where('is_active', true)->get();
+            foreach ($activeIndicators as $ind) {
+                if (in_array($ind->id, $existingIndicatorIds, true)) {
+                    $alreadyExistsCount++;
+
+                    continue;
+                }
+                $records->push([
+                    'pap_id' => $ind->pap_id,
+                    'performance_indicator_id' => $ind->id,
+                    'target_mode' => Bed2Plan::MODE_CUMULATIVE,
+                    'annual_target' => 0,
+                    'q1_target' => 0,
+                    'q2_target' => 0,
+                    'q3_target' => 0,
+                    'q4_target' => 0,
+                    'm1_target' => 0,
+                    'm2_target' => 0,
+                    'm3_target' => 0,
+                    'm4_target' => 0,
+                    'm5_target' => 0,
+                    'm6_target' => 0,
+                    'm7_target' => 0,
+                    'm8_target' => 0,
+                    'm9_target' => 0,
+                    'm10_target' => 0,
+                    'm11_target' => 0,
+                    'm12_target' => 0,
+                ]);
+                if (count($sampleIndicators) < 8) {
+                    $sampleIndicators[] = $ind->name;
+                }
+            }
+        }
+
+        return [
+            'operating_unit' => $operatingUnit,
+            'fund_source' => $fundSource,
+            'used_source_plans' => $sourcePlans->isNotEmpty(),
+            'source_label' => $sourcePlans->isNotEmpty() ? "FY {$sourceYear}" : 'the Active Bureau Catalog',
+            'will_create_count' => $records->count(),
+            'already_exists_count' => $alreadyExistsCount,
+            'sample_indicators' => $sampleIndicators,
+            'records' => $records,
+        ];
     }
 
     public function batchSubmitHead(Request $request): RedirectResponse
@@ -1061,6 +1276,9 @@ class Bed2PlanController extends Controller
         $plans = $plansQuery->get();
         if ($plans->isEmpty()) {
             return back()->with('error', 'No draft or returned plans found for submission.');
+        }
+        if ($this->hasAmbiguousFundSources($plans, $fundSourceId)) {
+            return back()->with('error', $this->ambiguousFundSourceErrorMessage($plans, 'submit BED-2 plans'));
         }
         $unbalancedPlans = $plans->filter(fn (Bed2Plan $p) => ! $p->isBalanced());
         if ($unbalancedPlans->isNotEmpty()) {
@@ -1087,12 +1305,14 @@ class Bed2PlanController extends Controller
 
         $operatingUnit = $ouId ? OperatingUnit::with('divisionChief')->find($ouId) : null;
         if ($operatingUnit) {
+            $submittedFundSource = $this->resolveBatchFundSource($plans, $fundSourceId);
             $this->notifyDivisionChiefsOfSubmission(
                 operatingUnit: $operatingUnit,
                 submittedBy: $currentUser,
                 year: $year,
                 planCount: $plans->count(),
-                totalAnnualTarget: (float) $plans->sum('annual_target')
+                totalAnnualTarget: (float) $plans->sum('annual_target'),
+                fundSource: $submittedFundSource,
             );
         }
 
@@ -1140,6 +1360,9 @@ class Bed2PlanController extends Controller
         if ($plans->isEmpty()) {
             return back()->with('error', 'No plans pending division review found to endorse.');
         }
+        if ($this->hasAmbiguousFundSources($plans, $fundSourceId)) {
+            return back()->with('error', $this->ambiguousFundSourceErrorMessage($plans, 'endorse BED-2 plans'));
+        }
         $unbalancedPlans = $plans->filter(fn (Bed2Plan $p) => ! $p->isBalanced());
         if ($unbalancedPlans->isNotEmpty()) {
             return back()->with('error', "Cannot endorse plans to PMO: {$unbalancedPlans->count()} plan(s) are unbalanced.");
@@ -1174,7 +1397,8 @@ class Bed2PlanController extends Controller
                 actor: $currentUser,
                 year: $effectiveYear,
                 planCount: $plans->count(),
-                totalAnnualTarget: (float) $plans->sum('annual_target')
+                totalAnnualTarget: (float) $plans->sum('annual_target'),
+                fundSource: $this->resolveBatchFundSource($plans, $fundSourceId),
             );
         }
 
@@ -1209,6 +1433,9 @@ class Bed2PlanController extends Controller
         if ($plans->isEmpty()) {
             return back()->with('error', 'No active plans found to approve for this operating unit.');
         }
+        if ($this->hasAmbiguousFundSources($plans, $fundSourceId)) {
+            return back()->with('error', $this->ambiguousFundSourceErrorMessage($plans, 'approve BED-2 baselines'));
+        }
         $unbalancedPlans = $plans->filter(fn (Bed2Plan $p) => ! $p->isBalanced());
         if ($unbalancedPlans->isNotEmpty()) {
             return back()->with('error', "Cannot approve baselines: {$unbalancedPlans->count()} plan(s) are unbalanced.");
@@ -1240,7 +1467,8 @@ class Bed2PlanController extends Controller
                 actor: $currentUser,
                 year: $year,
                 planCount: $plans->count(),
-                totalAnnualTarget: (float) $plans->sum('annual_target')
+                totalAnnualTarget: (float) $plans->sum('annual_target'),
+                fundSource: $this->resolveBatchFundSource($plans, $fundSourceId),
             );
         }
 
@@ -1291,6 +1519,9 @@ class Bed2PlanController extends Controller
         $plans = $query->get();
         if ($plans->isEmpty()) {
             return back()->with('error', 'No pending plans found to return for this operating unit.');
+        }
+        if ($this->hasAmbiguousFundSources($plans, $fundSourceId)) {
+            return back()->with('error', $this->ambiguousFundSourceErrorMessage($plans, 'return BED-2 plans'));
         }
 
         $hasCellComments = $plans->contains(fn (Bed2Plan $plan): bool => $plan->comments->isNotEmpty());
@@ -1350,7 +1581,8 @@ class Bed2PlanController extends Controller
                 planCount: $plans->count(),
                 totalAnnualTarget: (float) $plans->sum('annual_target'),
                 stage: $stage,
-                remarks: $rawRemarks !== '' ? $rawRemarks : 'Please check attached review comments in the system.'
+                remarks: $rawRemarks !== '' ? $rawRemarks : 'Please check attached review comments in the system.',
+                fundSource: $this->resolveBatchFundSource($plans, $fundSourceId),
             );
         }
 
@@ -1362,73 +1594,29 @@ class Bed2PlanController extends Controller
      */
     public function printDocument(Request $request): View
     {
-        /** @var User $currentUser */
-        $currentUser = Auth::user();
-        $year = (int) $request->input('year', date('Y'));
-        $fundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
-        $fundSource = $fundSourceId ? FundSource::find($fundSourceId) : null;
-        $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
-        if ($isPrivileged && $request->filled('operating_unit_id')) {
-            $operatingUnit = OperatingUnit::findOrFail($request->input('operating_unit_id'));
-        } elseif ($currentUser->operating_unit_id && strtoupper($currentUser->operatingUnit?->code ?? '') !== 'PMO') {
-            $operatingUnit = OperatingUnit::findOrFail($currentUser->operating_unit_id);
-        } else {
-            $operatingUnit = OperatingUnit::coveredForReporting()->where('is_active', true)->firstOrFail();
-        }
-        $operatingUnit->load(['divisionChief', 'reportingOfficer']);
-        $plans = Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource', 'submittedBy', 'headApprovedBy', 'pmoApprovedBy'])
-            ->where('operating_unit_id', $operatingUnit->id)
-            ->where('year', $year)
-            ->when($fundSourceId, fn ($q) => $q->where('fund_source_id', $fundSourceId))
-            ->get();
-        // Group plans by PAP
-        $plansByPap = $plans->groupBy('pap_id');
-        $overallAnnual = $plans->sum('annual_target');
-        $overallQ1 = $plans->sum('q1_target');
-        $overallQ2 = $plans->sum('q2_target');
-        $overallQ3 = $plans->sum('q3_target');
-        $overallQ4 = $plans->sum('q4_target');
-        // Extract latest signatory records if available
-        $latestApprovedPlan = $plans->firstWhere('status', 'approved') ?? $plans->first();
-
-        return view('bed2-plans.print', [
-            'operatingUnit' => $operatingUnit,
-            'year' => $year,
-            'fundSource' => $fundSource,
-            'plans' => $plans,
-            'plansByPap' => $plansByPap,
-            'overallAnnual' => $overallAnnual,
-            'overallQ1' => $overallQ1,
-            'overallQ2' => $overallQ2,
-            'overallQ3' => $overallQ3,
-            'overallQ4' => $overallQ4,
-            'latestApprovedPlan' => $latestApprovedPlan,
-        ]);
+        return view('bed2-plans.print', $this->resolveBed2ExportContext($request));
     }
 
     public function exportCsv(Request $request): StreamedResponse
     {
-        /** @var User $currentUser */
-        $currentUser = Auth::user();
-        $year = (int) $request->input('year', date('Y'));
-        $fundSourceId = $request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null;
-        $fundSource = $fundSourceId ? FundSource::find($fundSourceId) : null;
-        $isPrivileged = $currentUser->can('bed2.manage_all_units') || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
-        if ($isPrivileged && $request->filled('operating_unit_id')) {
-            $operatingUnit = OperatingUnit::findOrFail($request->input('operating_unit_id'));
-        } elseif ($currentUser->operating_unit_id && strtoupper($currentUser->operatingUnit?->code ?? '') !== 'PMO') {
-            $operatingUnit = OperatingUnit::findOrFail($currentUser->operating_unit_id);
+        $ctx = $this->resolveBed2ExportContext($request);
+        $plans = $ctx['plans'];
+        $operatingUnit = $ctx['operatingUnit'];
+        $isAllOperatingUnits = $ctx['isAllOperatingUnits'];
+        $isMultiFundSource = $ctx['isMultiFundSource'];
+        $distinctOperatingUnitCount = $ctx['distinctOperatingUnitCount'];
+        $year = $ctx['year'];
+        $fundSource = $ctx['fundSource'];
+
+        if ($isAllOperatingUnits && ! $fundSource) {
+            $filename = "BED-2_Physical_Plan_BUREAU_ALL-FUNDS_{$year}.csv";
+        } elseif ($isAllOperatingUnits && $fundSource) {
+            $filename = "BED-2_Physical_Plan_ALL-OUS_{$fundSource->code}_{$year}.csv";
         } else {
-            $operatingUnit = OperatingUnit::coveredForReporting()->where('is_active', true)->firstOrFail();
+            $fundSuffix = $fundSource ? "_{$fundSource->code}" : '';
+            $filename = "BED-2_Physical_Plan_{$operatingUnit->code}{$fundSuffix}_{$year}.csv";
         }
-        $plans = Bed2Plan::with(['pap', 'performanceIndicator', 'fundSource'])
-            ->where('operating_unit_id', $operatingUnit->id)
-            ->where('year', $year)
-            ->when($fundSourceId, fn ($q) => $q->where('fund_source_id', $fundSourceId))
-            ->orderBy('pap_id')
-            ->get();
-        $fundSuffix = $fundSource ? "_{$fundSource->code}" : '';
-        $filename = "BED-2_Physical_Plan_{$operatingUnit->code}{$fundSuffix}_{$year}.csv";
+
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
@@ -1436,7 +1624,7 @@ class Bed2PlanController extends Controller
             'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
             'Expires' => '0',
         ];
-        $callback = function () use ($plans, $operatingUnit, $year, $fundSource) {
+        $callback = function () use ($plans, $operatingUnit, $isAllOperatingUnits, $isMultiFundSource, $distinctOperatingUnitCount, $year, $fundSource): void {
             $file = fopen('php://output', 'w');
             // UTF-8 BOM for Excel compatibility
             fwrite($file, "\xEF\xBB\xBF");
@@ -1444,14 +1632,30 @@ class Bed2PlanController extends Controller
             fputcsv($file, ['DBM BED FORM NO. 2 - PHYSICAL PLAN']);
             fputcsv($file, ['Department:', 'Department of Agriculture (DA)']);
             fputcsv($file, ['Agency:', 'Bureau of Plant Industry (BPI)']);
-            fputcsv($file, ['Operating Unit:', "{$operatingUnit->name} ({$operatingUnit->code})"]);
+            fputcsv($file, [
+                'Operating Unit:',
+                $isAllOperatingUnits
+                    ? "All Covered Operating Units ({$distinctOperatingUnitCount} Units)"
+                    : "{$operatingUnit->name} ({$operatingUnit->code})",
+            ]);
             if ($fundSource) {
                 fputcsv($file, ['Funding Source:', "[{$fundSource->code}] {$fundSource->name}"]);
+            } elseif ($isMultiFundSource) {
+                fputcsv($file, ['Funding Source:', 'All Funding Sources (Consolidated)']);
             }
             fputcsv($file, ['Fiscal Year:', $year]);
             fputcsv($file, []);
+
             // Column Headers
-            fputcsv($file, [
+            $columns = [];
+            if ($isAllOperatingUnits) {
+                $columns[] = 'Operating Unit';
+                $columns[] = 'Funding Source';
+            } elseif ($isMultiFundSource) {
+                $columns[] = 'Funding Source';
+            }
+            array_push(
+                $columns,
                 'Category Banner',
                 'Program / PAP Code',
                 'Program / PAP Name',
@@ -1481,9 +1685,23 @@ class Bed2PlanController extends Controller
                 'Annual Physical Target',
                 'Status',
                 'Remarks',
-            ]);
+            );
+            fputcsv($file, $columns);
+
             foreach ($plans as $plan) {
-                fputcsv($file, [
+                $row = [];
+                if ($isAllOperatingUnits) {
+                    $ou = $plan->operatingUnit;
+                    $fs = $plan->fundSource;
+                    $row[] = $ou ? "{$ou->name} ({$ou->code})" : 'N/A';
+                    $row[] = $fs ? "[{$fs->code}] {$fs->name}" : FundSource::DEFAULT_CODE;
+                } elseif ($isMultiFundSource) {
+                    $fs = $plan->fundSource;
+                    $row[] = $fs ? "[{$fs->code}] {$fs->name}" : FundSource::DEFAULT_CODE;
+                }
+
+                array_push(
+                    $row,
                     $plan->pap?->category ?? 'Operations',
                     $plan->pap?->code,
                     $plan->pap?->name,
@@ -1513,12 +1731,201 @@ class Bed2PlanController extends Controller
                     $plan->annual_target,
                     $plan->statusLabel(),
                     $plan->remarks,
-                ]);
+                );
+                fputcsv($file, $row);
             }
             fclose($file);
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    public function exportXlsx(Request $request, Ims2026WorkbookExporter $exporter): StreamedResponse
+    {
+        $ctx = $this->resolveBed2ExportContext($request);
+        $operatingUnit = $ctx['operatingUnit'];
+        $isAllOperatingUnits = $ctx['isAllOperatingUnits'];
+        $year = $ctx['year'];
+        $fundSource = $ctx['fundSource'];
+
+        if ($isAllOperatingUnits && ! $fundSource) {
+            $filename = "BED-2_Physical_Plan_BUREAU_ALL-FUNDS_{$year}.xlsx";
+        } elseif ($isAllOperatingUnits && $fundSource) {
+            $filename = "BED-2_Physical_Plan_ALL-OUS_{$fundSource->code}_{$year}.xlsx";
+        } else {
+            $fundSuffix = $fundSource ? "_{$fundSource->code}" : '';
+            $filename = "BED-2_Physical_Plan_{$operatingUnit->code}{$fundSuffix}_{$year}.xlsx";
+        }
+
+        $binary = $exporter->buildBed2Workbook($ctx)->toBinary();
+
+        return response()->streamDownload(function () use ($binary): void {
+            echo $binary;
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * Resolve single-unit or consolidated BED-2 print/CSV export context.
+     *
+     * @return array<string, mixed>
+     */
+    private function resolveBed2ExportContext(Request $request): array
+    {
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        $year = (int) $request->input('year', date('Y'));
+        $statusFilter = $request->filled('status') ? trim((string) $request->input('status')) : null;
+        $rawFsInput = $request->input('fund_source_id');
+        $fundSourceId = ($request->filled('fund_source_id') && strtolower(trim((string) $rawFsInput)) !== 'all')
+            ? (int) $rawFsInput
+            : null;
+        $fundSource = $fundSourceId ? FundSource::find($fundSourceId) : null;
+
+        $isPrivileged = $currentUser->can('bed2.manage_all_units')
+            || $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'higher-up']);
+
+        $rawOuInput = $request->input('operating_unit_id');
+        $isAllOperatingUnits = $isPrivileged && (
+            (is_string($rawOuInput) && strtolower(trim($rawOuInput)) === 'all')
+            || (! $request->filled('operating_unit_id') && (! $currentUser->operating_unit_id || strtoupper($currentUser->operatingUnit?->code ?? '') === 'PMO'))
+        );
+
+        $fundSourcesOrder = FundSource::orderByRaw('CASE WHEN code = ? THEN 0 ELSE 1 END', [FundSource::DEFAULT_CODE])
+            ->orderBy('code')
+            ->pluck('id')
+            ->values()
+            ->flip();
+
+        if ($isAllOperatingUnits) {
+            $coveredUnits = OperatingUnit::coveredForReporting()
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get();
+            $coveredOuIds = $coveredUnits->pluck('id')->all();
+            $ouOrderMap = $coveredUnits->values()->mapWithKeys(fn (OperatingUnit $ou, int $idx): array => [(int) $ou->id => $idx]);
+            $operatingUnit = null;
+            $ouQueryParam = 'all';
+
+            $plans = ! empty($coveredOuIds)
+                ? Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource', 'submittedBy', 'headApprovedBy', 'pmoApprovedBy'])
+                    ->whereIn('operating_unit_id', $coveredOuIds)
+                    ->where('year', $year)
+                    ->when($fundSourceId, fn ($q) => $q->where('fund_source_id', $fundSourceId))
+                    ->when($statusFilter, fn ($q) => $q->where('status', $statusFilter))
+                    ->get()
+                    ->sortBy(function (Bed2Plan $plan) use ($fundSourceId, $fundSourcesOrder, $ouOrderMap): array {
+                        if (! $fundSourceId) {
+                            return [
+                                $fundSourcesOrder->get((int) $plan->fund_source_id, 9999),
+                                $ouOrderMap->get((int) $plan->operating_unit_id, 9999),
+                                (int) $plan->pap_id,
+                                (int) $plan->id,
+                            ];
+                        }
+
+                        return [
+                            $ouOrderMap->get((int) $plan->operating_unit_id, 9999),
+                            (int) $plan->pap_id,
+                            (int) $plan->id,
+                        ];
+                    })
+                    ->values()
+                : collect();
+        } else {
+            if ($isPrivileged && $request->filled('operating_unit_id')) {
+                $operatingUnit = OperatingUnit::findOrFail($request->input('operating_unit_id'));
+            } elseif ($currentUser->operating_unit_id && strtoupper($currentUser->operatingUnit?->code ?? '') !== 'PMO') {
+                $operatingUnit = OperatingUnit::findOrFail($currentUser->operating_unit_id);
+            } else {
+                $operatingUnit = OperatingUnit::coveredForReporting()->where('is_active', true)->firstOrFail();
+            }
+
+            $operatingUnit->load(['divisionChief', 'reportingOfficer']);
+            $ouQueryParam = $operatingUnit->id;
+
+            $plans = Bed2Plan::with(['operatingUnit', 'pap', 'performanceIndicator', 'fundSource', 'submittedBy', 'headApprovedBy', 'pmoApprovedBy'])
+                ->where('operating_unit_id', $operatingUnit->id)
+                ->where('year', $year)
+                ->when($fundSourceId, fn ($q) => $q->where('fund_source_id', $fundSourceId))
+                ->when($statusFilter, fn ($q) => $q->where('status', $statusFilter))
+                ->get()
+                ->sortBy(function (Bed2Plan $plan) use ($fundSourcesOrder): array {
+                    return [
+                        $fundSourcesOrder->get((int) $plan->fund_source_id, 9999),
+                        (int) $plan->pap_id,
+                        (int) $plan->id,
+                    ];
+                })
+                ->values();
+        }
+
+        $distinctFundSourceCount = $plans->pluck('fund_source_id')->filter()->unique()->count();
+        $isMultiFundSource = ! $fundSourceId && $distinctFundSourceCount > 1;
+        $distinctOperatingUnitCount = $plans->pluck('operating_unit_id')->filter()->unique()->count();
+
+        $signOffPairs = $plans
+            ->groupBy(fn (Bed2Plan $plan): string => "{$plan->operating_unit_id}:{$plan->fund_source_id}")
+            ->map(function (Collection $pairPlans): array {
+                /** @var Bed2Plan $first */
+                $first = $pairPlans->first();
+                $statuses = $pairPlans->pluck('status')->unique();
+                if ($statuses->count() === 1) {
+                    $statusLabel = $first->statusLabel();
+                } elseif ($statuses->contains('returned')) {
+                    $statusLabel = 'Contains Returned';
+                } elseif ($statuses->contains('draft')) {
+                    $statusLabel = 'Partially Draft';
+                } elseif ($statuses->contains('approved')) {
+                    $statusLabel = 'Partially Approved';
+                } else {
+                    $statusLabel = 'In Review';
+                }
+
+                $latestSign = $pairPlans->firstWhere('status', 'approved') ?? $first;
+
+                return [
+                    'operating_unit' => $first->operatingUnit,
+                    'fund_source' => $first->fundSource,
+                    'indicator_count' => $pairPlans->count(),
+                    'annual_target' => (float) $pairPlans->sum('annual_target'),
+                    'status_label' => $statusLabel,
+                    'submitted_by' => $latestSign->submittedBy?->name ?? $first->operatingUnit?->reportingOfficer?->name ?? 'Planning Officer',
+                    'head_approved_by' => $latestSign->headApprovedBy?->name ?? $first->operatingUnit?->divisionChief?->name ?? 'Division Chief',
+                    'pmo_approved_by' => $latestSign->pmoApprovedBy?->name ?? 'Pending PMO',
+                ];
+            })
+            ->values();
+
+        $plansByPap = $plans->groupBy('pap_id');
+        $overallAnnual = $plans->sum('annual_target');
+        $overallQ1 = $plans->sum('q1_target');
+        $overallQ2 = $plans->sum('q2_target');
+        $overallQ3 = $plans->sum('q3_target');
+        $overallQ4 = $plans->sum('q4_target');
+        $latestApprovedPlan = $plans->firstWhere('status', 'approved') ?? $plans->first();
+
+        return [
+            'operatingUnit' => $operatingUnit,
+            'isAllOperatingUnits' => $isAllOperatingUnits,
+            'isMultiFundSource' => $isMultiFundSource,
+            'distinctFundSourceCount' => $distinctFundSourceCount,
+            'distinctOperatingUnitCount' => $distinctOperatingUnitCount,
+            'ouQueryParam' => $ouQueryParam,
+            'statusFilter' => $statusFilter,
+            'year' => $year,
+            'fundSource' => $fundSource,
+            'plans' => $plans,
+            'plansByPap' => $plansByPap,
+            'signOffPairs' => $signOffPairs,
+            'overallAnnual' => $overallAnnual,
+            'overallQ1' => $overallQ1,
+            'overallQ2' => $overallQ2,
+            'overallQ3' => $overallQ3,
+            'overallQ4' => $overallQ4,
+            'latestApprovedPlan' => $latestApprovedPlan,
+        ];
     }
 
     /**
@@ -1580,7 +1987,98 @@ class Bed2PlanController extends Controller
     }
 
     /**
-     * Parse an uploaded BED-2 CSV (Google Sheets BED 2 export, BPI-IPMS export, or template) into worksheet rows.
+     * Download a styled native Excel (.xlsx) import template compatible with the BED-2 importer.
+     */
+    public function downloadImportTemplateXlsx(): StreamedResponse
+    {
+        /** @var User $currentUser */
+        $currentUser = Auth::user();
+        if (! $currentUser->can('bed2.create') && ! $currentUser->hasAnyRole(['superadmin', 'admin', 'evaluator', 'encoder'])) {
+            abort(403, 'Unauthorized to download BED-2 templates.');
+        }
+
+        $workbook = new XlsxWorkbook;
+        $sheet = $workbook->addSheet('BED-2 Template');
+
+        $headers = [
+            'Program / PAP Name',
+            'Activity',
+            'Sub-Activity / Component',
+            'Sub-Group',
+            'Specific Task / Output Title',
+            'Key Performance Indicator',
+            'Mode',
+            'Annual Target',
+            'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+            'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        ];
+        $widths = [
+            1 => 26, 2 => 30, 3 => 26, 4 => 20, 5 => 24, 6 => 34, 7 => 13, 8 => 14,
+            9 => 9, 10 => 9, 11 => 9, 12 => 9, 13 => 9, 14 => 9,
+            15 => 9, 16 => 9, 17 => 9, 18 => 9, 19 => 9, 20 => 9,
+        ];
+        $sheet->setColumnWidths($widths);
+        $sheet->setRowHeight(1, 24);
+        $sheet->freezeRows(1);
+
+        foreach ($headers as $idx => $heading) {
+            $sheet->setText($idx + 1, 1, $heading, XlsxWorkbook::STYLE_HEADER_EMERALD);
+        }
+
+        $sampleRows = [
+            [
+                'II. SUPPORT TO OPERATIONS',
+                'Modernization and Strengthening of Production and Research Facilities',
+                'Production Facilities Maintained',
+                '',
+                'Smart Greenhouse',
+                'number of production facilities maintained',
+                'maintained',
+                1,
+                1, 1, 1, 1, 1, 1,
+                1, 1, 1, 1, 1, 1,
+            ],
+            [
+                'III. OPERATIONS',
+                'Technical Support Services Program',
+                'Continuing',
+                'Sample Research Project',
+                'Data gathering',
+                'number of data sets gathered',
+                'cumulative',
+                2,
+                0, 0, 1, 0, 0, 0,
+                0, 0, 1, 0, 0, 0,
+            ],
+        ];
+
+        foreach ($sampleRows as $rowIdx => $sampleRow) {
+            $excelRow = $rowIdx + 2;
+            $sheet->setRowHeight($excelRow, 21);
+            foreach ($sampleRow as $colIdx => $cellValue) {
+                $col = $colIdx + 1;
+                if ($col <= 6) {
+                    $sheet->setText($col, $excelRow, (string) $cellValue, $col === 6 ? XlsxWorkbook::STYLE_DATA_TEXT_BOLD : XlsxWorkbook::STYLE_DATA_TEXT);
+                } elseif ($col === 7) {
+                    $sheet->setText($col, $excelRow, (string) $cellValue, XlsxWorkbook::STYLE_DATA_CENTER);
+                } else {
+                    $sheet->setNumber($col, $excelRow, (float) $cellValue, $col === 8 ? XlsxWorkbook::STYLE_DATA_NUM_BOLD : XlsxWorkbook::STYLE_DATA_NUM);
+                }
+            }
+        }
+
+        $binary = $workbook->toBinary();
+
+        return response()->streamDownload(static function () use ($binary): void {
+            echo $binary;
+        }, 'BPI_BED2_Import_Template.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'private, max-age=0, must-revalidate',
+        ]);
+    }
+
+    /**
+     * Parse an uploaded BED-2 Excel (.xlsx) or CSV spreadsheet (Google Sheets BED 2 export, BPI-IPMS export, or template).
      */
     public function parseImportCsv(Request $request): JsonResponse
     {
@@ -1591,31 +2089,84 @@ class Bed2PlanController extends Controller
         }
 
         $validated = $request->validate([
-            'file' => ['required', 'file', 'extensions:csv,tsv,txt', 'max:5120'],
+            'file' => ['required', 'file', 'extensions:xlsx,csv,tsv,txt', 'max:10240'],
+            'sheet_name' => ['nullable', 'string', 'max:120'],
         ]);
 
         $file = $validated['file'];
-        $rawContent = (string) file_get_contents($file->getRealPath());
-        // Strip UTF-8 BOM if present
-        $rawContent = preg_replace('/^\xEF\xBB\xBF/', '', $rawContent) ?? $rawContent;
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        $isXlsx = $extension === 'xlsx';
+        $selectedSheetName = null;
+        $availableSheets = [];
 
-        $lines = preg_split("/\r\n|\n|\r/", $rawContent) ?: [];
-        $delimiter = $this->detectCsvDelimiter($lines);
-        $rows = [];
-        foreach ($lines as $line) {
-            if (trim($line) === '') {
-                $rows[] = [];
+        if ($isXlsx) {
+            $requestedSheet = trim((string) ($validated['sheet_name'] ?? ''));
+            $reader = new XlsxReader;
 
-                continue;
+            try {
+                $sheetResult = $reader->readSheet($file->getRealPath(), $requestedSheet !== '' ? $requestedSheet : null);
+            } catch (RuntimeException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
             }
-            $rows[] = str_getcsv($line, $delimiter, '"', '');
+
+            $selectedSheetName = $sheetResult['sheet_name'];
+            $availableSheets = $sheetResult['available_sheets'];
+            $parsed = $this->parseStructuredOrSheetRows($sheetResult['rows']);
+
+            // If auto-selected tab yielded no BED-2 rows, scan other tabs in the workbook
+            if (empty($parsed['plans']) && $requestedSheet === '' && count($availableSheets) > 1) {
+                foreach ($availableSheets as $candidateSheet) {
+                    if ($candidateSheet === $selectedSheetName) {
+                        continue;
+                    }
+                    try {
+                        $altResult = $reader->readSheet($file->getRealPath(), $candidateSheet);
+                    } catch (RuntimeException) {
+                        continue;
+                    }
+                    $altParsed = $this->parseStructuredOrSheetRows($altResult['rows']);
+                    if (! empty($altParsed['plans'])) {
+                        $selectedSheetName = $altResult['sheet_name'];
+                        $parsed = $altParsed;
+
+                        break;
+                    }
+                }
+            }
+        } else {
+            $rawContent = (string) file_get_contents($file->getRealPath());
+            // Strip UTF-8 BOM if present
+            $rawContent = preg_replace('/^\xEF\xBB\xBF/', '', $rawContent) ?? $rawContent;
+
+            $lines = preg_split("/\r\n|\n|\r/", $rawContent) ?: [];
+            $delimiter = $this->detectCsvDelimiter($lines);
+            $rows = [];
+            foreach ($lines as $line) {
+                if (trim($line) === '') {
+                    $rows[] = [];
+
+                    continue;
+                }
+                $rows[] = str_getcsv($line, $delimiter, '"', '');
+            }
+
+            $parsed = $this->parseStructuredOrSheetRows($rows);
         }
 
-        $parsed = $this->parseStructuredOrSheetRows($rows);
         if (empty($parsed['plans'])) {
+            $hint = $isXlsx && count($availableSheets) > 1
+                ? ' Checked sheet "'.($selectedSheetName ?? 'Sheet1').'". If your targets are on a different tab, select the worksheet below and try again.'
+                : ' Ensure the file is a BPI BED-2 Excel (.xlsx) / CSV sheet or uses one of the downloadable templates.';
+
             return response()->json([
                 'success' => false,
-                'message' => 'No valid BED-2 indicator rows were detected. Ensure the file is a BPI BED-2 CSV sheet or uses the downloadable CSV template.',
+                'message' => 'No valid BED-2 indicator rows were detected.'.$hint,
+                'file_type' => $isXlsx ? 'xlsx' : 'csv',
+                'sheet_name' => $selectedSheetName,
+                'available_sheets' => $availableSheets,
             ], 422);
         }
 
@@ -1633,9 +2184,19 @@ class Bed2PlanController extends Controller
         }
         unset($plan);
 
+        $detectedFormat = $parsed['format'];
+        if ($isXlsx) {
+            $detectedFormat = str_contains($detectedFormat, 'CSV')
+                ? str_replace('CSV', 'Excel (.xlsx)', $detectedFormat)
+                : $detectedFormat.' (.xlsx)';
+        }
+
         return response()->json([
             'success' => true,
-            'detected_format' => $parsed['format'],
+            'file_type' => $isXlsx ? 'xlsx' : 'csv',
+            'sheet_name' => $selectedSheetName,
+            'available_sheets' => $availableSheets,
+            'detected_format' => $detectedFormat,
             'summary' => [
                 'total_rows' => count($parsed['plans']),
                 'maintained_rows' => collect($parsed['plans'])->where('target_mode', 'maintained')->count(),
@@ -1676,7 +2237,7 @@ class Bed2PlanController extends Controller
      */
     private function parseStructuredOrSheetRows(array $rows): array
     {
-        // 1. Detect Structured Export / Template Format
+        // 1. Detect Structured Export / Template Format (single-row or 2-row merged Excel header)
         foreach ($rows as $idx => $row) {
             $normalized = array_map(fn (?string $v): string => mb_strtolower(trim((string) $v)), $row);
             $hasIndCol = in_array('key performance indicator', $normalized, true)
@@ -1685,6 +2246,21 @@ class Bed2PlanController extends Controller
 
             if ($hasIndCol && $hasJanCol) {
                 return $this->parseStructuredCsvTable($rows, $idx, $normalized);
+            }
+
+            if ($hasIndCol && ! $hasJanCol && isset($rows[$idx + 1])) {
+                $nextNormalized = array_map(fn (?string $v): string => mb_strtolower(trim((string) $v)), $rows[$idx + 1]);
+                if (in_array('jan', $nextNormalized, true) || in_array('january', $nextNormalized, true)) {
+                    $maxLen = max(count($normalized), count($nextNormalized));
+                    $mergedHeader = [];
+                    for ($c = 0; $c < $maxLen; $c++) {
+                        $upper = $normalized[$c] ?? '';
+                        $lower = $nextNormalized[$c] ?? '';
+                        $mergedHeader[$c] = $lower !== '' ? $lower : $upper;
+                    }
+
+                    return $this->parseStructuredCsvTable($rows, $idx + 1, $mergedHeader);
+                }
             }
         }
 
@@ -1711,13 +2287,13 @@ class Bed2PlanController extends Controller
         };
 
         $colProg = $findCol(['program / pap name', 'program / pap', 'program', 'category banner']);
-        $colAct = $findCol(['activity']);
+        $colAct = $findCol(['activity / sub-program', 'activity']);
         $colSubProg = $findCol(['sub-activity / component', 'sub-program / component', 'sub-program', 'component']);
         $colSubGroup = $findCol(['sub-group', 'subgroup']);
         $colTask = $findCol(['specific task / output title', 'specific activity / process step', 'specific task', 'task']);
         $colInd = $findCol(['key performance indicator', 'indicator']);
         $colCode = $findCol(['indicator code', 'code']);
-        $colMode = $findCol(['mode', 'target mode', 'target_mode']);
+        $colMode = $findCol(['mode', 'target mode', 'target_mode', 'type']);
         $colAnn = $findCol(['annual target', 'annual physical target', 'annual']);
 
         $monthCols = [];
@@ -1737,6 +2313,10 @@ class Bed2PlanController extends Controller
             if (empty(array_filter($r, fn (?string $v): bool => trim((string) $v) !== ''))) {
                 continue;
             }
+            $firstCell = mb_strtolower(trim((string) ($r[0] ?? '')));
+            if (str_starts_with($firstCell, 'prepared by')) {
+                break;
+            }
             $indicatorName = $colInd !== null ? trim((string) ($r[$colInd] ?? '')) : '';
             if ($indicatorName === '') {
                 continue;
@@ -1747,23 +2327,42 @@ class Bed2PlanController extends Controller
                 $progName = 'General Operations';
             }
 
+            $activity = $colAct !== null ? trim((string) ($r[$colAct] ?? '')) : '';
+            $subProgram = $colSubProg !== null ? trim((string) ($r[$colSubProg] ?? '')) : '';
+            if ($colAct !== null && $colSubProg === null && str_contains($activity, ' — ')) {
+                [$activity, $subProgram] = array_pad(explode(' — ', $activity, 2), 2, '');
+            }
+
             $months = [];
             for ($m = 1; $m <= 12; $m++) {
                 $col = $monthCols[$m];
                 $months[$m] = $col !== null ? $this->parseCsvNumber($r[$col] ?? null) : 0.0;
             }
 
-            $annual = $colAnn !== null ? $this->parseCsvNumber($r[$colAnn] ?? null) : array_sum($months);
+            $rawAnnual = $colAnn !== null ? trim((string) ($r[$colAnn] ?? '')) : '';
+            $hasAnnualCell = $rawAnnual !== '' && $rawAnnual !== '-';
+            $parsedAnnual = $hasAnnualCell ? $this->parseCsvNumber($rawAnnual) : 0.0;
+
             $rawMode = $colMode !== null ? mb_strtolower(trim((string) ($r[$colMode] ?? ''))) : '';
-            $targetMode = in_array($rawMode, ['maintained', 'recurring'], true)
-                || ($rawMode === '' && $this->looksLikeMaintainedMonths($annual, $months))
-                ? Bed2Plan::MODE_MAINTAINED
-                : Bed2Plan::MODE_CUMULATIVE;
+            if (in_array($rawMode, ['maintained', 'recurring'], true)) {
+                $targetMode = Bed2Plan::MODE_MAINTAINED;
+            } elseif ($rawMode === 'cumulative') {
+                $targetMode = Bed2Plan::MODE_CUMULATIVE;
+            } else {
+                $probeAnnual = $hasAnnualCell ? $parsedAnnual : (float) max($months ?: [0.0]);
+                $targetMode = $this->looksLikeMaintainedMonths($probeAnnual, $months)
+                    ? Bed2Plan::MODE_MAINTAINED
+                    : Bed2Plan::MODE_CUMULATIVE;
+            }
+
+            $annual = $hasAnnualCell
+                ? $parsedAnnual
+                : ($targetMode === Bed2Plan::MODE_MAINTAINED ? (float) max($months ?: [0.0]) : (float) array_sum($months));
 
             $plans[] = $this->buildImportedPlanPayload(
                 papName: $progName,
-                activity: $colAct !== null ? trim((string) ($r[$colAct] ?? '')) : '',
-                subProgram: $colSubProg !== null ? trim((string) ($r[$colSubProg] ?? '')) : '',
+                activity: $activity,
+                subProgram: $subProgram,
                 subGroup: $colSubGroup !== null ? trim((string) ($r[$colSubGroup] ?? '')) : '',
                 subActivity: $colTask !== null ? trim((string) ($r[$colTask] ?? '')) : '',
                 indicatorName: $indicatorName,
@@ -2121,6 +2720,16 @@ class Bed2PlanController extends Controller
         /** @var User $currentUser */
         $currentUser = Auth::user();
 
+        $existing = Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
+            ->where('cell_key', $validated['cell_key'])
+            ->first();
+        $oldValues = $existing ? [
+            'bed2_plan_id' => $bed2Plan->id,
+            'cell_key' => $existing->cell_key,
+            'cell_label' => $existing->cellLabel(),
+            'comment' => $existing->comment,
+        ] : null;
+
         $comment = Bed2PlanComment::updateOrCreate(
             [
                 'bed2_plan_id' => $bed2Plan->id,
@@ -2132,6 +2741,23 @@ class Bed2PlanController extends Controller
             ]
         );
         $comment->load('user');
+
+        try {
+            AuditLog::record(
+                action: 'bed2.comment_saved',
+                auditable: $comment,
+                oldValues: $oldValues,
+                newValues: [
+                    'bed2_plan_id' => $bed2Plan->id,
+                    'cell_key' => $comment->cell_key,
+                    'cell_label' => $comment->cellLabel(),
+                    'comment' => $comment->comment,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return response()->json([
             'success' => true,
@@ -2158,9 +2784,30 @@ class Bed2PlanController extends Controller
             return response()->json(['success' => false, 'message' => 'Invalid cell key.'], 422);
         }
 
-        Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
+        $existing = Bed2PlanComment::where('bed2_plan_id', $bed2Plan->id)
             ->where('cell_key', $cellKey)
-            ->delete();
+            ->first();
+
+        if ($existing !== null) {
+            $oldValues = [
+                'bed2_plan_id' => $bed2Plan->id,
+                'cell_key' => $existing->cell_key,
+                'cell_label' => $existing->cellLabel(),
+                'comment' => $existing->comment,
+            ];
+            $existing->delete();
+
+            try {
+                AuditLog::record(
+                    action: 'bed2.comment_deleted',
+                    auditable: $existing,
+                    oldValues: $oldValues,
+                    request: request()
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
 
         return response()->json(['success' => true]);
     }
@@ -2189,6 +2836,17 @@ class Bed2PlanController extends Controller
         /** @var User $currentUser */
         $currentUser = Auth::user();
 
+        $existing = Bed2DraftComment::where('operating_unit_id', $ouId)
+            ->where('year', $year)
+            ->where('fund_source_id', $fundSourceId)
+            ->first();
+        $oldValues = $existing ? [
+            'operating_unit_id' => $ouId,
+            'year' => $year,
+            'fund_source_id' => $fundSourceId,
+            'comment' => $existing->comment,
+        ] : null;
+
         $overallComment = Bed2DraftComment::updateOrCreate(
             [
                 'operating_unit_id' => $ouId,
@@ -2201,6 +2859,23 @@ class Bed2PlanController extends Controller
             ]
         );
         $overallComment->load('user');
+
+        try {
+            AuditLog::record(
+                action: 'bed2.overall_comment_saved',
+                auditable: $overallComment,
+                oldValues: $oldValues,
+                newValues: [
+                    'operating_unit_id' => $ouId,
+                    'year' => $year,
+                    'fund_source_id' => $fundSourceId,
+                    'comment' => $overallComment->comment,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return response()->json([
             'success' => true,
@@ -2229,12 +2904,16 @@ class Bed2PlanController extends Controller
 
         $fundSourceId = FundSource::resolveId($request->filled('fund_source_id') ? (int) $request->input('fund_source_id') : null);
 
-        Bed2DraftComment::where('operating_unit_id', $ouId)
+        $existing = Bed2DraftComment::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('fund_source_id', $fundSourceId)
-            ->delete();
+            ->first();
 
-        Bed2Plan::where('operating_unit_id', $ouId)
+        if ($existing !== null) {
+            $existing->delete();
+        }
+
+        $clearedRemarksCount = Bed2Plan::where('operating_unit_id', $ouId)
             ->where('year', $year)
             ->where('fund_source_id', $fundSourceId)
             ->where(function ($q): void {
@@ -2242,6 +2921,25 @@ class Bed2PlanController extends Controller
                     ->orWhere('remarks', 'like', 'Returned by PMO:%');
             })
             ->update(['remarks' => null]);
+
+        if ($existing !== null || $clearedRemarksCount > 0) {
+            try {
+                AuditLog::record(
+                    action: 'bed2.overall_comment_deleted',
+                    auditable: $existing,
+                    oldValues: [
+                        'operating_unit_id' => $ouId,
+                        'year' => $year,
+                        'fund_source_id' => $fundSourceId,
+                        'comment' => $existing?->comment,
+                        'cleared_return_remarks' => $clearedRemarksCount,
+                    ],
+                    request: $request
+                );
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
 
         return response()->json(['success' => true]);
     }
@@ -2308,6 +3006,55 @@ class Bed2PlanController extends Controller
     }
 
     /**
+     * Resolve a single FundSource when a batch action applies to one fund source.
+     *
+     * @param  Collection<int, Bed2Plan>  $plans
+     */
+    private function resolveBatchFundSource(Collection $plans, ?int $explicitFundSourceId = null): ?FundSource
+    {
+        if ($explicitFundSourceId) {
+            return FundSource::find($explicitFundSourceId);
+        }
+
+        $distinctIds = $plans->pluck('fund_source_id')->filter()->unique()->values();
+        if ($distinctIds->count() === 1) {
+            return FundSource::find((int) $distinctIds->first());
+        }
+
+        return null;
+    }
+
+    /**
+     * Determine whether matched batch plans span multiple funding sources without an explicit filter.
+     *
+     * @param  Collection<int, Bed2Plan>  $plans
+     */
+    private function hasAmbiguousFundSources(Collection $plans, ?int $explicitFundSourceId): bool
+    {
+        if ($explicitFundSourceId !== null) {
+            return false;
+        }
+
+        return $plans->pluck('fund_source_id')->filter()->unique()->count() > 1;
+    }
+
+    /**
+     * Build a clear validation error naming the matching Funding Sources.
+     *
+     * @param  Collection<int, Bed2Plan>  $plans
+     */
+    private function ambiguousFundSourceErrorMessage(Collection $plans, string $actionLabel): string
+    {
+        $codes = FundSource::whereIn('id', $plans->pluck('fund_source_id')->filter()->unique()->all())
+            ->orderBy('code')
+            ->pluck('code')
+            ->all();
+        $list = ! empty($codes) ? ' ('.implode(', ', $codes).')' : '';
+
+        return "Cannot {$actionLabel} across multiple Funding Sources at once{$list}. Please filter by a specific Funding Source first.";
+    }
+
+    /**
      * Email active Division Chief / OU Head users when BED-2 plan(s) are submitted for endorsement.
      */
     private function notifyDivisionChiefsOfSubmission(
@@ -2316,7 +3063,8 @@ class Bed2PlanController extends Controller
         int $year,
         int $planCount,
         float $totalAnnualTarget,
-        ?Bed2Plan $bed2Plan = null
+        ?Bed2Plan $bed2Plan = null,
+        ?FundSource $fundSource = null,
     ): void {
         try {
             $recipients = WorkflowNotifier::divisionChiefEmails($operatingUnit);
@@ -2329,7 +3077,22 @@ class Bed2PlanController extends Controller
                     planCount: $planCount,
                     totalAnnualTarget: $totalAnnualTarget,
                     bed2Plan: $bed2Plan,
+                    fundSource: $fundSource,
                 ));
+
+                $unitCode = $operatingUnit->code ?: $operatingUnit->name;
+                $fsSuffix = $fundSource ? " ({$fundSource->code})" : '';
+                WorkflowNotifier::notifyInApp(
+                    recipients: $recipients,
+                    eventKey: 'bed2.submitted_to_head',
+                    title: "BED-2 Targets Submitted for Endorsement ({$unitCode}{$fsSuffix})",
+                    body: "{$submittedBy->name} submitted {$planCount} FY {$year} indicator(s) totaling ".number_format($totalAnnualTarget, 2).' for Division Chief review.',
+                    actionUrl: route('head.reviews.show', array_filter([
+                        'year' => $year,
+                        'fund_source_id' => $fundSource?->id,
+                    ])),
+                    actionLabel: 'Review BED-2 Submission',
+                );
             }
         } catch (Throwable $e) {
             report($e);
@@ -2348,20 +3111,30 @@ class Bed2PlanController extends Controller
         float $totalAnnualTarget,
         ?Bed2Plan $singlePlan = null,
         ?string $stage = null,
-        ?string $remarks = null
+        ?string $remarks = null,
+        ?FundSource $fundSource = null,
     ): void {
         $unitCode = $unit->code ?? 'OU';
         $unitLabel = "{$unit->name} ({$unitCode})";
+        $singlePlan?->loadMissing('fundSource');
+        $effectiveFundSource = $fundSource ?? $singlePlan?->fundSource;
         $actionUrl = $singlePlan
             ? route('bed2-plans.show', $singlePlan)
-            : route('bed2-plans.index', ['year' => $year, 'operating_unit_id' => $unit->id]);
+            : route('bed2-plans.index', array_filter([
+                'year' => $year,
+                'operating_unit_id' => $unit->id,
+                'fund_source_id' => $effectiveFundSource?->id,
+            ]));
 
         $details = [
             'Operating Unit' => $unitLabel,
             'Fiscal Year' => "FY {$year}",
-            'Indicators' => (string) $planCount,
-            'Total Annual Target' => number_format($totalAnnualTarget, 2),
         ];
+        if ($effectiveFundSource) {
+            $details['Funding Source'] = "[{$effectiveFundSource->code}] {$effectiveFundSource->name}";
+        }
+        $details['Indicators'] = (string) $planCount;
+        $details['Total Annual Target'] = number_format($totalAnnualTarget, 2);
 
         if ($event === 'endorsed') {
             $details['Endorsed By'] = "{$actor->name} ({$actor->email})";

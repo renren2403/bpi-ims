@@ -1,15 +1,17 @@
 <?php
-
+#FundSourceController.php
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\FundSource;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Throwable;
 
 class FundSourceController extends Controller
 {
@@ -18,6 +20,7 @@ class FundSourceController extends Controller
      */
     private function authorizeAccess(): void
     {
+        /** @var User|null $user */
         $user = Auth::user();
         if (! $user || (! $user->hasAnyRole(['superadmin', 'admin', 'evaluator']) && ! $user->can('fund_sources.manage'))) {
             abort(403, 'Unauthorized. Only Administrators or PMO Evaluators may manage funding sources.');
@@ -89,12 +92,21 @@ class FundSourceController extends Controller
             'is_active' => $request->boolean('is_active', true),
         ]);
 
-        AuditLog::record(
-            action: 'fund_source.created',
-            auditable: $fundSource,
-            newValues: ['code' => $fundSource->code, 'name' => $fundSource->name, 'is_active' => $fundSource->is_active],
-            request: $request
-        );
+        try {
+            AuditLog::record(
+                action: 'fund_source.created',
+                auditable: $fundSource,
+                newValues: [
+                    'code' => $fundSource->code,
+                    'name' => $fundSource->name,
+                    'description' => $fundSource->description,
+                    'is_active' => $fundSource->is_active,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return redirect()->route('admin.fund-sources.index')
             ->with('status', "Funding source [{$fundSource->code}] created successfully.");
@@ -121,6 +133,7 @@ class FundSourceController extends Controller
         $oldValues = [
             'code' => $fundSource->code,
             'name' => $fundSource->name,
+            'description' => $fundSource->description,
             'is_active' => $fundSource->is_active,
         ];
 
@@ -131,13 +144,22 @@ class FundSourceController extends Controller
             'is_active' => $request->boolean('is_active', $fundSource->is_active),
         ]);
 
-        AuditLog::record(
-            action: 'fund_source.updated',
-            auditable: $fundSource,
-            oldValues: $oldValues,
-            newValues: ['code' => $fundSource->code, 'name' => $fundSource->name, 'is_active' => $fundSource->is_active],
-            request: $request
-        );
+        try {
+            AuditLog::record(
+                action: 'fund_source.updated',
+                auditable: $fundSource,
+                oldValues: $oldValues,
+                newValues: [
+                    'code' => $fundSource->code,
+                    'name' => $fundSource->name,
+                    'description' => $fundSource->description,
+                    'is_active' => $fundSource->is_active,
+                ],
+                request: $request
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return redirect()->route('admin.fund-sources.index')
             ->with('status', "Funding source [{$fundSource->code}] updated successfully.");
@@ -156,12 +178,17 @@ class FundSourceController extends Controller
 
         $stateLabel = $fundSource->is_active ? 'activated' : 'deactivated';
 
-        AuditLog::record(
-            action: 'fund_source.toggled',
-            auditable: $fundSource,
-            oldValues: ['is_active' => ! $fundSource->is_active],
-            newValues: ['is_active' => $fundSource->is_active],
-        );
+        try {
+            AuditLog::record(
+                action: 'fund_source.toggled',
+                auditable: $fundSource,
+                oldValues: ['is_active' => ! $fundSource->is_active],
+                newValues: ['is_active' => $fundSource->is_active],
+                request: request()
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return redirect()->route('admin.fund-sources.index')
             ->with('status', "Funding source [{$fundSource->code}] {$stateLabel}.");
@@ -186,11 +213,16 @@ class FundSourceController extends Controller
         ];
         $code = $fundSource->code;
 
-        AuditLog::record(
-            action: 'fund_source.deleted',
-            auditable: $fundSource,
-            oldValues: $oldValues,
-        );
+        try {
+            AuditLog::record(
+                action: 'fund_source.deleted',
+                auditable: $fundSource,
+                oldValues: $oldValues,
+                request: request()
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         $fundSource->delete();
 

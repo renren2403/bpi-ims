@@ -1,5 +1,5 @@
 <?php
-
+# config auth.php 
 use App\Models\User;
 
 return [

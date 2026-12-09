@@ -1,5 +1,5 @@
 <?php
-
+#Bed2PlanFactory.php
 namespace Database\Factories;
 
 use App\Models\Bed2Plan;

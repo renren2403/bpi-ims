@@ -8,6 +8,9 @@
 
 - **Operating Unit:** {{ $unitLabel }}
 - **Fiscal Year:** FY {{ $year }}
+@if (! empty($fundSourceLabel))
+- **Funding Source:** {{ $fundSourceLabel }}
+@endif
 - **Submitted By:** {{ $submittedByName }} ({{ $submittedByEmail }})
 - **Indicators Submitted:** {{ $planCount }}
 - **Total Annual Target:** {{ $totalAnnualTarget }}
