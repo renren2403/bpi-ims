@@ -417,6 +417,17 @@ class GlobalSearchController extends Controller
             ];
         }
 
+        if ($isPmoOrAdmin || $user->can('highlights.manage')) {
+            $items[] = [
+                'title' => 'OU Highlights Bulletin',
+                'subtitle' => 'Manage landing page division highlights, stories & photos',
+                'badge' => 'Governance',
+                'badge_tone' => 'amber',
+                'keywords' => 'ou highlights news spotlight bulletin landing photo',
+                'url' => route('admin.ou-highlights.index'),
+            ];
+        }
+
         if ($canManageUsers) {
             $items[] = [
                 'title' => 'User Management Directory',

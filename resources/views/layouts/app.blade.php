@@ -156,6 +156,9 @@
                 $canManageReporting =
                     $sidebarUser &&
                     ($isSuperadminOrAdmin || $isEvaluator || $sidebarUser->can('reporting_periods.manage'));
+                $canManageHighlights =
+                    $sidebarUser &&
+                    ($isSuperadminOrAdmin || $isEvaluator || $sidebarUser->can('highlights.manage'));
                 $canViewAuditLogs =
                     $sidebarUser && ($isSuperadminOrAdmin || $isEvaluator || $sidebarUser->can('audit_logs.view'));
 
@@ -166,6 +169,7 @@
                     $canManageUsers ||
                     $canManageRoles ||
                     $canManageReporting ||
+                    $canManageHighlights ||
                     $canViewAuditLogs;
             @endphp
             <div class="p-3.5 space-y-5">
@@ -453,6 +457,33 @@
                                         <span
                                             class="px-1.5 py-0.5 text-[9px] font-black bg-rose-100 text-rose-700 rounded-md"
                                             title="No Active Cycle Configured">OFF</span>
+                                    @endif
+                                </a>
+                            @endif
+
+                            @if ($canManageHighlights)
+                                <a href="{{ route('admin.ou-highlights.index') }}"
+                                    class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition {{ request()->routeIs('admin.ou-highlights.*') ? 'bg-emerald-50 text-emerald-800 shadow-sm border border-emerald-200/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                    <div class="flex items-center gap-2.5">
+                                        <svg class="w-4 h-4 {{ request()->routeIs('admin.ou-highlights.*') ? 'text-emerald-600' : 'text-slate-400' }}"
+                                            fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" />
+                                        </svg>
+                                        <span>OU Highlights</span>
+                                    </div>
+                                    @php
+                                        $publishedHighlightsCount = 0;
+                                        try {
+                                            $publishedHighlightsCount = \App\Models\OuHighlight::visibleOnLanding()->count();
+                                        } catch (\Throwable $e) {
+                                            $publishedHighlightsCount = 0;
+                                        }
+                                    @endphp
+                                    @if ($publishedHighlightsCount > 0)
+                                        <span class="px-1.5 py-0.5 text-[10px] font-black bg-emerald-100 text-emerald-800 rounded-md">
+                                            {{ $publishedHighlightsCount }}
+                                        </span>
                                     @endif
                                 </a>
                             @endif

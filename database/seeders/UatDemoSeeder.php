@@ -4,11 +4,13 @@ namespace Database\Seeders;
 
 use App\Models\AuditLog;
 use App\Models\Bed2Plan;
+use App\Models\Bed2PlanAmendment;
 use App\Models\FundSource;
 use App\Models\MeansOfVerification;
 use App\Models\MonthlyReport;
 use App\Models\MonthlyReportItem;
 use App\Models\OperatingUnit;
+use App\Models\OuHighlight;
 use App\Models\PAP;
 use App\Models\PerformanceIndicator;
 use App\Models\ReportingPeriod;
@@ -66,7 +68,9 @@ class UatDemoSeeder extends Seeder
         $actors = $this->seedUatUsers($units);
         $periods = $this->seedReportingPeriods();
         $planRecords = $this->seedPapsIndicatorsAndPlans($units, $funds, $actors);
+        $this->seedSampleAmendments($planRecords, $actors);
         $reportsByKey = $this->seedMonthlyReportsAndMovs($units, $funds, $periods, $planRecords, $actors);
+        $this->seedSampleOuHighlights($units, $actors);
         $this->seedNotifications($units, $funds, $actors, $reportsByKey);
 
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
@@ -84,7 +88,7 @@ class UatDemoSeeder extends Seeder
                     ['Encoder', 'CPMD', 'encoder@bpi.gov.ph', self::DEFAULT_PASSWORD],
                     ['Division Chief', 'NSQCS', 'chief.nsqcs@bpi.gov.ph', self::DEFAULT_PASSWORD],
                     ['Encoder', 'NSQCS', 'encoder.nsqcs@bpi.gov.ph', self::DEFAULT_PASSWORD],
-                    ['Division Chief', 'NPQSD', 'chief.npqsd@bpi.gov.ph', self::DEFAULT_PASSWORD],
+                    ['Division Chief', 'NPQSD', 'chief.npqsd@bpi.gov.ph',        self::DEFAULT_PASSWORD],
                     ['Encoder', 'NPQSD', 'encoder.npqsd@bpi.gov.ph', self::DEFAULT_PASSWORD],
                     ['Center Chief', 'BNCRDC', 'chief.bncrdc@bpi.gov.ph', self::DEFAULT_PASSWORD],
                     ['Encoder', 'BNCRDC', 'encoder.bncrdc@bpi.gov.ph', self::DEFAULT_PASSWORD],
@@ -1104,6 +1108,175 @@ class UatDemoSeeder extends Seeder
                 actionLabel: $item['label'],
                 tone: $item['tone'],
             ));
+        }
+    }
+
+    /**
+     * Seed one approved v1 -> v2 mid-year baseline amendment and one pending amendment for UAT.
+     *
+     * @param  list<array{ou: string, fund: string, mode: string, plan: Bed2Plan, monthly: array<int, float>}>  $planRecords
+     * @param  array{admin: User, evaluator: User, director: User, heads: array<string, User>, encoders: array<string, User>}  $actors
+     */
+    private function seedSampleAmendments(array $planRecords, array $actors): void
+    {
+        $approvedRecord = collect($planRecords)->first(
+            fn (array $rec): bool => $rec['ou'] === 'NPQSD' && $rec['fund'] === 'GAA'
+        );
+
+        if ($approvedRecord !== null) {
+            /** @var Bed2Plan $plan */
+            $plan = $approvedRecord['plan']->fresh();
+            $existingApproved = Bed2PlanAmendment::where('reference_no', 'UAT-AMD-2026-001')->first();
+
+            if ($existingApproved === null) {
+                $previousSnapshot = Bed2PlanAmendment::snapshotFromPlan($plan);
+                $v1Annual = (float) ($plan->original_annual_target ?? $plan->annual_target);
+
+                $mTargets = [];
+                for ($m = 1; $m <= 12; $m++) {
+                    $base = (float) $plan->{"m{$m}_target"};
+                    $mTargets["m{$m}_target"] = $m >= 7 ? round($base + 10, 2) : $base;
+                }
+                $qTargets = Bed2Plan::computeQuarterTargets($mTargets, $plan->target_mode);
+                $newAnnual = $plan->target_mode === Bed2Plan::MODE_MAINTAINED
+                    ? (float) max($mTargets)
+                    : round((float) array_sum($mTargets), 2);
+
+                $proposedSnapshot = array_merge([
+                    'target_mode' => $plan->target_mode,
+                    'annual_target' => $newAnnual,
+                    'q1_target' => round($qTargets['q1_target'], 2),
+                    'q2_target' => round($qTargets['q2_target'], 2),
+                    'q3_target' => round($qTargets['q3_target'], 2),
+                    'q4_target' => round($qTargets['q4_target'], 2),
+                ], $mTargets);
+
+                $plan->forceFill(array_merge([
+                    'baseline_version' => 2,
+                    'original_annual_target' => $v1Annual,
+                    'annual_target' => $newAnnual,
+                ], $qTargets, $mTargets))->save();
+
+                Bed2PlanAmendment::create([
+                    'bed2_plan_id' => $plan->id,
+                    'operating_unit_id' => $plan->operating_unit_id,
+                    'fund_source_id' => $plan->fund_source_id,
+                    'year' => $plan->year,
+                    'from_version' => 1,
+                    'to_version' => 2,
+                    'amendment_type' => 'supplemental_budget',
+                    'reference_no' => 'UAT-AMD-2026-001',
+                    'justification' => 'Mid-year supplemental allocation for expanded Q3–Q4 port phytosanitary inspections.',
+                    'previous_snapshot' => $previousSnapshot,
+                    'proposed_snapshot' => $proposedSnapshot,
+                    'status' => Bed2PlanAmendment::STATUS_APPROVED,
+                    'requested_by' => $actors['encoders']['NPQSD']->id,
+                    'head_endorsed_by' => $actors['heads']['NPQSD']->id,
+                    'head_endorsed_at' => CarbonImmutable::create(self::FISCAL_YEAR, 4, 5, 10, 0),
+                    'reviewed_by' => $actors['evaluator']->id,
+                    'reviewed_at' => CarbonImmutable::create(self::FISCAL_YEAR, 4, 6, 15, 30),
+                    'review_remarks' => 'Verified against supplemental GAA allotment; v2 baseline locked.',
+                ]);
+            }
+        }
+
+        $pendingRecord = collect($planRecords)->first(
+            fn (array $rec): bool => $rec['ou'] === 'CPMD' && $rec['fund'] === 'RICE'
+        );
+
+        if ($pendingRecord !== null) {
+            /** @var Bed2Plan $pendingPlan */
+            $pendingPlan = $pendingRecord['plan']->fresh();
+            $previousSnapshot = Bed2PlanAmendment::snapshotFromPlan($pendingPlan);
+
+            $mTargets = [];
+            for ($m = 1; $m <= 12; $m++) {
+                $base = (float) $pendingPlan->{"m{$m}_target"};
+                if ($m === 5) {
+                    $mTargets["m{$m}_target"] = round(max(0, $base - 5), 2);
+                } elseif ($m === 8) {
+                    $mTargets["m{$m}_target"] = round($base + 5, 2);
+                } else {
+                    $mTargets["m{$m}_target"] = $base;
+                }
+            }
+            $qTargets = Bed2Plan::computeQuarterTargets($mTargets, $pendingPlan->target_mode);
+            $proposedAnnual = $pendingPlan->target_mode === Bed2Plan::MODE_MAINTAINED
+                ? (float) max($mTargets)
+                : round((float) array_sum($mTargets), 2);
+
+            $proposedSnapshot = array_merge([
+                'target_mode' => $pendingPlan->target_mode,
+                'annual_target' => $proposedAnnual,
+                'q1_target' => round($qTargets['q1_target'], 2),
+                'q2_target' => round($qTargets['q2_target'], 2),
+                'q3_target' => round($qTargets['q3_target'], 2),
+                'q4_target' => round($qTargets['q4_target'], 2),
+            ], $mTargets);
+
+            Bed2PlanAmendment::updateOrCreate(
+                ['reference_no' => 'UAT-AMD-2026-002'],
+                [
+                    'bed2_plan_id' => $pendingPlan->id,
+                    'operating_unit_id' => $pendingPlan->operating_unit_id,
+                    'fund_source_id' => $pendingPlan->fund_source_id,
+                    'year' => $pendingPlan->year,
+                    'from_version' => $pendingPlan->baseline_version,
+                    'to_version' => $pendingPlan->baseline_version + 1,
+                    'amendment_type' => 'schedule_rephasing',
+                    'justification' => 'Rephasing 5 regional pest surveillance sorties from May to August wet-season planting.',
+                    'previous_snapshot' => $previousSnapshot,
+                    'proposed_snapshot' => $proposedSnapshot,
+                    'status' => Bed2PlanAmendment::STATUS_PENDING_HEAD,
+                    'requested_by' => $actors['encoders']['CPMD']->id,
+                ]
+            );
+        }
+    }
+
+    /**
+     * Seed sample published OU Highlights for the landing carousel and PMO showcase manager.
+     *
+     * @param  array<string, OperatingUnit>  $units
+     * @param  array{admin: User, evaluator: User, director: User, heads: array<string, User>, encoders: array<string, User>}  $actors
+     */
+    private function seedSampleOuHighlights(array $units, array $actors): void
+    {
+        $samples = [
+            [
+                'operating_unit_id' => $units['CPMD']->id,
+                'title' => 'CPMD Advances Coordinated Pest Surveillance Across Luzon Rice Clusters',
+                'category' => 'Field Operations',
+                'highlight_date' => 'Q2 2026',
+                'display_start_date' => self::FISCAL_YEAR.'-01-01',
+                'display_end_date' => self::FISCAL_YEAR.'-12-31',
+                'summary' => 'Crop Pest Management Division completed early-warning pest monitoring and rapid response briefings across major rice-producing provinces.',
+                'body' => "The Crop Pest Management Division (CPMD) strengthened regional early-warning surveillance across Luzon rice clusters to safeguard wet-season yields.\n\nField teams coordinated with Regional Crop Protection Centers to deploy trap monitoring, validate pest incidence tallies, and issue timely advisories to partner LGUs.",
+                'sort_order' => 10,
+            ],
+            [
+                'operating_unit_id' => $units['NSQCS']->id,
+                'title' => 'NSQCS Accelerates Seed Quality Certification for FY 2026 Planting Season',
+                'category' => 'Seed Quality',
+                'highlight_date' => 'Q2 2026',
+                'display_start_date' => self::FISCAL_YEAR.'-01-01',
+                'display_end_date' => self::FISCAL_YEAR.'-12-31',
+                'summary' => 'National Seed Quality Control Services expanded laboratory germination and purity testing turnaround ahead of peak rice and corn distribution.',
+                'body' => "The National Seed Quality Control Services (NSQCS) streamlined regional laboratory workflows to expedite certification of inbred and hybrid seed lots.\n\nUpdated quality assurance protocols ensure seed growers and farmer cooperatives receive verified planting materials on schedule.",
+                'sort_order' => 11,
+            ],
+        ];
+
+        foreach ($samples as $sample) {
+            OuHighlight::updateOrCreate(
+                ['title' => $sample['title']],
+                array_merge($sample, [
+                    'is_published' => true,
+                    'published_at' => CarbonImmutable::create(self::FISCAL_YEAR, 4, 1, 8, 0),
+                    'created_by' => $actors['evaluator']->id,
+                    'updated_by' => $actors['evaluator']->id,
+                ])
+            );
         }
     }
 }

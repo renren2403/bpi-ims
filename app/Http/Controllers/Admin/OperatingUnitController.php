@@ -11,13 +11,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Throwable;
-
 class OperatingUnitController extends Controller
 {
     public function index(Request $request)
     {
         $this->authorizeAccess();
-
         $query = OperatingUnit::withCount(['users', 'monthlyReports']);
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -30,10 +28,8 @@ class OperatingUnitController extends Controller
         if ($request->has('status') && $request->input('status') !== '') {
             $query->where('is_active', $request->boolean('status'));
         }
-
         $sort = $request->input('sort');
         $direction = $request->input('direction') === 'desc' ? 'desc' : 'asc';
-
         if (in_array($sort, ['name', 'code'], true)) {
             $query->orderBy($sort, $direction)
                 ->orderBy($sort === 'name' ? 'code' : 'name', $direction);
@@ -42,7 +38,6 @@ class OperatingUnitController extends Controller
             $sort = null;
             $direction = null;
         }
-
         $operatingUnits = $query->paginate(15)->withQueryString();
         $totalCount = OperatingUnit::count();
         $activeCount = OperatingUnit::where('is_active', true)->count();
@@ -52,7 +47,6 @@ class OperatingUnitController extends Controller
             ->merge(OperatingUnit::query()->whereNotNull('type')->distinct()->pluck('type'))
             ->unique()
             ->values();
-
         return view('admin.operating-units.index', compact(
             'operatingUnits',
             'totalCount',
@@ -67,20 +61,16 @@ class OperatingUnitController extends Controller
     public function create()
     {
         $this->authorizeAccess();
-
         $users = User::where('is_active', true)->orderBy('name')->get();
         $classificationTypes = OperatingUnit::TYPES;
-
         return view('admin.operating-units.create', compact('users', 'classificationTypes'));
     }
 
     public function store(Request $request)
     {
         $this->authorizeAccess();
-
         $validated = $this->validateOperatingUnit($request, true);
         $unit = OperatingUnit::create($validated);
-
         try {
             AuditLog::record(
                 action: 'operating_unit.created',
@@ -91,7 +81,6 @@ class OperatingUnitController extends Controller
         } catch (Throwable $e) {
             report($e);
         }
-
         return redirect()->route('admin.operating-units.index')
             ->with('status', "Operating Unit '{$validated['name']}' has been successfully created!");
     }
@@ -99,22 +88,18 @@ class OperatingUnitController extends Controller
     public function edit(OperatingUnit $operatingUnit)
     {
         $this->authorizeAccess();
-
         $users = User::where('is_active', true)->orderBy('name')->get();
         $classificationTypes = OperatingUnit::TYPES;
-
         return view('admin.operating-units.edit', compact('operatingUnit', 'users', 'classificationTypes'));
     }
 
     public function update(Request $request, OperatingUnit $operatingUnit)
     {
         $this->authorizeAccess();
-
         $oldSnapshot = $this->snapshotOperatingUnit($operatingUnit);
         $validated = $this->validateOperatingUnit($request, false, $operatingUnit);
         $operatingUnit->update($validated);
         $operatingUnit->refresh();
-
         try {
             AuditLog::record(
                 action: 'operating_unit.updated',
@@ -126,7 +111,6 @@ class OperatingUnitController extends Controller
         } catch (Throwable $e) {
             report($e);
         }
-
         return redirect()->route('admin.operating-units.index')
             ->with('status', "Operating Unit '{$operatingUnit->name}' updated successfully!");
     }

@@ -4,6 +4,7 @@
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\FundSourceController;
 use App\Http\Controllers\Admin\OperatingUnitController;
+use App\Http\Controllers\Admin\OuHighlightController;
 use App\Http\Controllers\Admin\PAPController;
 use App\Http\Controllers\Admin\PerformanceIndicatorController;
 use App\Http\Controllers\Admin\ReportingPeriodController;
@@ -21,7 +22,11 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuarterlyReportController;
 use App\Http\Controllers\UnlockRequestController;
+use App\Models\Bed2Plan;
+use App\Models\FundSource;
+use App\Models\MonthlyReport;
 use App\Models\OperatingUnit;
+use App\Models\OuHighlight;
 use App\Models\ReportingPeriod;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -50,8 +55,75 @@ Route::get('/', function () {
     }
     $operatingUnitsCount = $operatingUnits->count();
 
-    return view('landing', compact('currentReportingPeriod', 'operatingUnits', 'operatingUnitsCount'));
+    $activeYear = (int) ($currentReportingPeriod?->year ?? date('Y'));
+    $approvedIndicatorsCount = 0;
+    $activeFundSourcesCount = 0;
+    $submittedUnitsCount = 0;
+    $validatedReportsCount = 0;
+    $publishedHighlights = collect();
+
+    try {
+        $approvedIndicatorsCount = Bed2Plan::where('year', $activeYear)
+            ->where('status', 'approved')
+            ->count();
+        $activeFundSourcesCount = FundSource::where('is_active', true)->count();
+
+        if ($currentReportingPeriod) {
+            $submittedUnitsCount = MonthlyReport::where('reporting_period_id', $currentReportingPeriod->id)
+                ->whereIn('status', ['submitted', 'head_approved', 'evaluated'])
+                ->distinct('operating_unit_id')
+                ->count('operating_unit_id');
+            $validatedReportsCount = MonthlyReport::where('reporting_period_id', $currentReportingPeriod->id)
+                ->where('status', 'evaluated')
+                ->count();
+        } else {
+            $validatedReportsCount = MonthlyReport::where('year', $activeYear)
+                ->where('status', 'evaluated')
+                ->count();
+        }
+
+        $publishedHighlights = OuHighlight::with(['operatingUnit', 'photos'])
+            ->visibleOnLanding()
+            ->ordered()
+            ->get();
+    } catch (Throwable $e) {
+        // Keep safe zero defaults if tables are unavailable
+    }
+
+    return view('landing', compact(
+        'currentReportingPeriod',
+        'operatingUnits',
+        'operatingUnitsCount',
+        'activeYear',
+        'approvedIndicatorsCount',
+        'activeFundSourcesCount',
+        'submittedUnitsCount',
+        'validatedReportsCount',
+        'publishedHighlights'
+    ));
 })->name('landing');
+
+Route::get('/highlights/{ouHighlight}', function (OuHighlight $ouHighlight) {
+    $ouHighlight->loadMissing(['operatingUnit', 'photos', 'createdBy']);
+
+    /** @var \App\Models\User|null $viewer */
+    $viewer = Auth::user();
+    $canPreviewNonLive = $viewer !== null
+        && ($viewer->hasAnyRole(['superadmin', 'admin', 'evaluator']) || $viewer->can('highlights.manage'));
+
+    if ($ouHighlight->scheduleStatus() !== 'live' && ! $canPreviewNonLive) {
+        abort(404);
+    }
+
+    $otherHighlights = OuHighlight::with(['operatingUnit', 'photos'])
+        ->visibleOnLanding()
+        ->whereKeyNot($ouHighlight->id)
+        ->ordered()
+        ->limit(3)
+        ->get();
+
+    return view('highlights.show', compact('ouHighlight', 'otherHighlights', 'canPreviewNonLive'));
+})->name('highlights.show');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
@@ -149,6 +221,8 @@ Route::middleware('auth')->group(function () {
         Route::resource('reporting-periods', ReportingPeriodController::class);
         Route::patch('reporting-periods/{reportingPeriod}/toggle-active', [ReportingPeriodController::class, 'toggleActive'])->name('reporting-periods.toggle-active');
         Route::post('reporting-periods/{reportingPeriod}/notify', [ReportingPeriodController::class, 'notifyDivisions'])->name('reporting-periods.notify');
+        Route::resource('ou-highlights', OuHighlightController::class)->except(['show', 'create', 'edit']);
+        Route::patch('ou-highlights/{ouHighlight}/toggle-publish', [OuHighlightController::class, 'togglePublish'])->name('ou-highlights.toggle-publish');
         Route::resource('operating-units', OperatingUnitController::class)->except(['show']);
         Route::patch('operating-units/{operatingUnit}/toggle-status', [OperatingUnitController::class, 'toggleStatus'])->name('operating-units.toggle-status');
 

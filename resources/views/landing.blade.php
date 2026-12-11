@@ -13,6 +13,15 @@
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
+
+        .highlights-carousel-track {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        .highlights-carousel-track::-webkit-scrollbar {
+            display: none;
+        }
     </style>
 </head>
 
@@ -179,25 +188,20 @@
                                 Official Portal
                             </span>
                             <span class="text-slate-400 text-xs">&bull;</span>
-                            <span class="text-slate-600 text-xs font-bold">Text Placeholder</span>
+                            <span class="text-slate-600 text-xs font-bold">Physical Performance Monitoring</span>
                             <span class="text-slate-400 text-xs">&bull;</span>
-                            <span class="text-slate-500 text-xs font-semibold">Text Placeholder</span>
+                            <span class="text-slate-500 text-xs font-semibold">DA-BPI Planning &amp; Management Office</span>
                         </div>
                         <h2
                             class="text-2xl sm:text-3xl xl:text-4xl font-black text-dagreen-950 tracking-tight leading-snug">
-                            Bureau of Plant Industry Monthly Physical Performance Monitoring System
+                            Bureau of Plant Industry Integrated Performance Monitoring System
                         </h2>
                         <p class="text-sm xl:text-base text-slate-600 leading-relaxed font-normal">
-                            Achilles’ wrath, to Greece the direful spring
-                            Of woes unnumber’d, heavenly goddess, sing!
-                            That wrath which hurl’d to Pluto’s gloomy reign
-                            The souls of mighty chiefs untimely slain;
-                            Whose limbs unburied on the naked shore,
-                            Devouring dogs and hungry vultures tore.Since great Achilles and Atrides strove,
-                            Such was the sovereign doom, and such the will of Jove!
-                            Declare, O Muse! in what ill-fated hour
-                            Sprung the fierce strife, from what offended power
-                            Latona’s son a dire contagion spread
+                            The official digital accountability platform of the Department of Agriculture &ndash; Bureau of
+                            Plant Industry (DA-BPI) for formulating annual DBM BED Form No. 2 physical targets, encoding
+                            monthly division accomplishments with Means of Verification (MOV) and Root Cause Analysis
+                            (RCA), generating Quarterly DBM BAR Form No. 1 reports, and delivering real-time executive
+                            oversight across all operating units and funding sources.
                         </p>
                     </div>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-slate-200">
@@ -205,7 +209,7 @@
                             <p class="text-[11px] uppercase font-bold text-slate-500 tracking-wider">Covered Units</p>
                             <p class="text-2xl font-black text-dagreen-950 mt-1">{{ $operatingUnitsCount }}<span
                                     class="text-xs font-bold text-slate-600"> Operating Units</span></p>
-                            <p class="text-[11px] text-slate-500 mt-0.5">Placeholder</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Divisions, Centers &amp; Stations</p>
                         </div>
                         <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
                             <p class="text-[11px] uppercase font-bold text-slate-500 tracking-wider">Submission Window
@@ -228,33 +232,41 @@
                             @endif
                         </div>
                         <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
-                            <p class="text-[11px] uppercase font-bold text-slate-500 tracking-wider">Metric Placeholder
+                            <p class="text-[11px] uppercase font-bold text-slate-500 tracking-wider">FY {{ $activeYear ?? date('Y') }} Target Baselines
                             </p>
-                            <p class="text-2xl font-black text-rose-700 mt-1">&ge; 15% <span
-                                    class="text-xs font-bold text-slate-600">unit</span></p>
-                            <p class="text-[11px] text-rose-600 font-bold mt-0.5">Metric Placeholder Note</p>
+                            <p class="text-2xl font-black text-dagreen-900 mt-1">{{ number_format($approvedIndicatorsCount ?? 0) }} <span
+                                    class="text-xs font-bold text-slate-600">{{ ($approvedIndicatorsCount ?? 0) === 1 ? 'Indicator' : 'Indicators' }}</span></p>
+                            <p class="text-[11px] text-emerald-700 font-bold mt-0.5">
+                                Across {{ $activeFundSourcesCount ?? 0 }} Active {{ ($activeFundSourcesCount ?? 0) === 1 ? 'Fund Source' : 'Fund Sources' }}
+                            </p>
                         </div>
                         <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
-                            <p class="text-[11px] uppercase font-bold text-slate-500 tracking-wider">Metric Placeholder
-                                #2
+                            <p class="text-[11px] uppercase font-bold text-slate-500 tracking-wider">
+                                {{ $currentReportingPeriod ? $currentReportingPeriod->name.' Submissions' : 'FY '.($activeYear ?? date('Y')).' Validated' }}
                             </p>
-                            <p class="text-2xl font-black text-blue-900 mt-1">100% <span
-                                    class="text-xs font-bold text-slate-600">unit 2</span></p>
-                            <p class="text-[11px] text-blue-700 font-bold mt-0.5">Metric Placeholder Note</p>
+                            @if ($currentReportingPeriod)
+                                <p class="text-2xl font-black text-blue-900 mt-1">{{ $submittedUnitsCount ?? 0 }}/{{ $operatingUnitsCount }} <span
+                                        class="text-xs font-bold text-slate-600">Units</span></p>
+                                <p class="text-[11px] text-blue-700 font-bold mt-0.5">
+                                    {{ number_format($validatedReportsCount ?? 0) }} PMO-Validated {{ ($validatedReportsCount ?? 0) === 1 ? 'Report' : 'Reports' }}
+                                </p>
+                            @else
+                                <p class="text-2xl font-black text-blue-900 mt-1">{{ number_format($validatedReportsCount ?? 0) }} <span
+                                        class="text-xs font-bold text-slate-600">{{ ($validatedReportsCount ?? 0) === 1 ? 'Report' : 'Reports' }}</span></p>
+                                <p class="text-[11px] text-blue-700 font-bold mt-0.5">PMO-Validated This Fiscal Year</p>
+                            @endif
                         </div>
                     </div>
                 </div>
                 <div
                     class="lg:col-span-4 2xl:col-span-3 bg-white rounded-xl border-2 border-dagreen-800 shadow-sm flex flex-col justify-between p-7 space-y-6">
                     <div>
-                        <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+                        <div class="flex items-center pb-3 border-b border-slate-200">
                             <div class="flex items-center gap-2">
                                 <span class="w-3 h-3 rounded-full bg-emerald-600 animate-pulse"></span>
                                 <h3 class="font-extrabold text-sm uppercase tracking-wider text-slate-900">Personnel
                                     Gateway</h3>
                             </div>
-                            <span
-                                class="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-100 text-slate-600 border border-slate-200">Secure</span>
                         </div>
                         <div class="mt-4 space-y-4">
                             <p class="text-xs text-slate-600 leading-relaxed">
@@ -292,95 +304,130 @@
                     </div>
                 </div>
             </div>
-            <!-- 5. SECTION PLACEHOLDER -->
-            <div>
-                <div class="border-b-2 border-dagreen-800/20 pb-2.5 mb-5 flex items-center justify-between">
+            <!-- 5. PMO OU ACCOMPLISHMENT HIGHLIGHTS & NEWS SECTION -->
+            @php
+                $ouHighlights = ($publishedHighlights ?? collect())->values()->map(function ($highlight, int $idx): array {
+                    return [
+                        'id' => $highlight->id,
+                        'num' => str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT),
+                        'ou' => $highlight->badgeCode(),
+                        'category' => $highlight->category,
+                        'date' => $highlight->displayDate(),
+                        'title' => $highlight->title,
+                        'summary' => $highlight->summary,
+                        'body' => $highlight->body,
+                        'photo_url' => $highlight->photoUrl() ?? '',
+                        'photo_count' => $highlight->totalPhotoCount(),
+                    ];
+                })->all();
+            @endphp
+            <section id="ouHighlightsSection" aria-labelledby="ou-highlights-heading">
+                <div class="border-b-2 border-dagreen-800/20 pb-2.5 mb-5 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                        <span class="text-xs font-black text-dagreen-800 uppercase tracking-widest">Section
-                            Placeholder</span>
-                        <h3 class="text-lg font-extrabold text-slate-900 mt-0.5">Section Title Placeholder</h3>
+                        <span class="text-xs font-black text-dagreen-800 uppercase tracking-widest">PMO Bulletin &bull; OU Spotlights</span>
+                        <h3 id="ou-highlights-heading" class="text-lg font-extrabold text-slate-900 mt-0.5">
+                            Notable Accomplishments &amp; Division Highlights
+                        </h3>
                     </div>
-                    <span
-                        class="px-2.5 py-1 rounded bg-slate-100 text-slate-500 font-bold text-xs border border-dashed border-slate-300">
-                        Content Placeholder
+                    <span class="px-2.5 py-1 rounded bg-emerald-50 text-dagreen-900 font-bold text-xs border border-emerald-200">
+                        Curated by PMO
                     </span>
                 </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-                    <!-- Placeholder Card 1 -->
-                    <div class="bg-white p-6 rounded-xl border border-slate-200 border-dashed shadow-sm space-y-2.5">
-                        <div class="flex items-center justify-between">
-                            <div
-                                class="w-10 h-10 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center font-bold text-sm border border-slate-200">
-                                01
-                            </div>
-                            <span
-                                class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                                Placeholder
-                            </span>
-                        </div>
-                        <h4 class="font-extrabold text-sm text-slate-800">Card Title Placeholder 1</h4>
-                        <p class="text-xs text-slate-500 leading-relaxed">
-                            This card is a placeholder. Relevant section content or operational guidelines will be
-                            placed here.
-                        </p>
-                    </div>
-                    <!-- Placeholder Card 2 -->
-                    <div class="bg-white p-6 rounded-xl border border-slate-200 border-dashed shadow-sm space-y-2.5">
-                        <div class="flex items-center justify-between">
-                            <div
-                                class="w-10 h-10 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center font-bold text-sm border border-slate-200">
-                                02
-                            </div>
-                            <span
-                                class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                                Placeholder
-                            </span>
-                        </div>
-                        <h4 class="font-extrabold text-sm text-slate-800">Card Title Placeholder 2</h4>
-                        <p class="text-xs text-slate-500 leading-relaxed">
-                            This card is a placeholder. Relevant section content or operational guidelines will be
-                            placed here.
-                        </p>
-                    </div>
-                    <!-- Placeholder Card 3 -->
-                    <div class="bg-white p-6 rounded-xl border border-slate-200 border-dashed shadow-sm space-y-2.5">
-                        <div class="flex items-center justify-between">
-                            <div
-                                class="w-10 h-10 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center font-bold text-sm border border-slate-200">
-                                03
-                            </div>
-                            <span
-                                class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                                Placeholder
-                            </span>
-                        </div>
-                        <h4 class="font-extrabold text-sm text-slate-800">Card Title Placeholder 3</h4>
-                        <p class="text-xs text-slate-500 leading-relaxed">
-                            This card is a placeholder. Relevant section content or operational guidelines will be
-                            placed here.
-                        </p>
-                    </div>
+                @if (count($ouHighlights) > 0)
+                <div class="flex items-center gap-2.5 sm:gap-4">
+                    <button type="button" id="highlightsPrevBtn"
+                        onclick="scrollHighlightsCarousel(-1)"
+                        aria-label="Previous highlight"
+                        class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-dagreen-800 text-slate-700 hover:text-white border border-slate-200 hover:border-dagreen-800 shadow-sm flex items-center justify-center transition cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7" />
+                        </svg>
+                    </button>
+                    <div id="ouHighlightsTrack"
+                        class="highlights-carousel-track flex-1 min-w-0 flex gap-5 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-2">
+                    @foreach ($ouHighlights as $index => $item)
+                        <a href="{{ route('highlights.show', $item['id']) }}"
+                            data-slide-index="{{ $index }}"
+                            class="highlight-slide-card group snap-start shrink-0 w-full md:w-[calc((100%-1.25rem)/2)] xl:w-[calc((100%-2.5rem)/3)] text-left bg-white rounded-xl border border-slate-200 hover:border-dagreen-600 shadow-sm hover:shadow-md transition flex flex-col justify-between overflow-hidden focus:outline-none focus:ring-2 focus:ring-dagreen-600/30">
+                            <div>
+                                <!-- Photo / Placeholder Area -->
+                                <div class="relative h-56 w-full bg-gradient-to-br from-emerald-50 via-slate-100 to-amber-50/70 border-b border-slate-200 flex flex-col items-center justify-center gap-2 text-center overflow-hidden">
+                                    @if (! empty($item['photo_url']))
+                                        <img src="{{ $item['photo_url'] }}" alt="{{ $item['title'] }}"
+                                            class="w-full h-full object-cover group-hover:scale-105 transition duration-500">
+                                    @else
+                                        <div class="px-4 flex flex-col items-center justify-center gap-2">
+                                            <div class="w-12 h-12 rounded-full bg-white/90 border border-slate-200/90 shadow-2xs flex items-center justify-center text-slate-400 group-hover:text-dagreen-700 group-hover:scale-105 transition">
+                                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                                        d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                </svg>
+                                            </div>
+                                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                Photo Placeholder &bull; {{ $item['ou'] }}
+                                            </span>
+                                        </div>
+                                    @endif
+                                    <span class="absolute top-3 left-3 z-10 px-2 py-0.5 rounded-md bg-dagreen-950/85 text-white text-[10px] font-black tracking-wider">
+                                        {{ $item['num'] }} &bull; {{ $item['ou'] }}
+                                    </span>
+                                    <span class="absolute top-3 right-3 z-10 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/95 text-amber-800 border border-amber-200 shadow-2xs">
+                                        {{ $item['category'] }}
+                                    </span>
+                                    @if (($item['photo_count'] ?? 0) > 1)
+                                        <span class="absolute bottom-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-bold">
+                                            📷 {{ $item['photo_count'] }} Photos
+                                        </span>
+                                    @endif
+                                </div>
 
-                    <!-- Placeholder Card 4 -->
-                    <div class="bg-white p-6 rounded-xl border border-slate-200 border-dashed shadow-sm space-y-2.5">
-                        <div class="flex items-center justify-between">
-                            <div
-                                class="w-10 h-10 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center font-bold text-sm border border-slate-200">
-                                04
+                                <!-- News Summary Content -->
+                                <div class="p-5 space-y-2">
+                                    <h4 class="font-extrabold text-sm text-slate-900 group-hover:text-dagreen-800 transition leading-snug">
+                                        {{ $item['title'] }}
+                                    </h4>
+                                    <p class="text-xs text-slate-600 leading-relaxed line-clamp-3">
+                                        {{ $item['summary'] }}
+                                    </p>
+                                </div>
                             </div>
-                            <span
-                                class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                                Placeholder
-                            </span>
-                        </div>
-                        <h4 class="font-extrabold text-sm text-slate-800">Card Title Placeholder 4</h4>
-                        <p class="text-xs text-slate-500 leading-relaxed">
-                            This card is a placeholder. Relevant section content or operational guidelines will be
-                            placed here.
+                            <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/40 flex items-center justify-end text-[11px] font-bold w-full">
+                                <span class="text-dagreen-800 group-hover:translate-x-0.5 transition inline-flex items-center gap-1">
+                                    <span>Read highlight</span>
+                                    <span>&rarr;</span>
+                                </span>
+                            </div>
+                        </a>
+                    @endforeach
+                    </div>
+                    <button type="button" id="highlightsNextBtn"
+                        onclick="scrollHighlightsCarousel(1)"
+                        aria-label="Next highlight"
+                        class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-dagreen-800 text-slate-700 hover:text-white border border-slate-200 hover:border-dagreen-800 shadow-sm flex items-center justify-center transition cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </button>
+                </div>
+                <div id="ouHighlightsDots" class="mt-3 flex items-center justify-center gap-2" aria-label="Highlights carousel pagination">
+                    @foreach ($ouHighlights as $index => $item)
+                        <button type="button"
+                            onclick="goToHighlightSlide({{ $index }})"
+                            data-dot-index="{{ $index }}"
+                            aria-label="Go to slide {{ $item['num'] }}"
+                            class="highlight-dot h-2 rounded-full transition-all cursor-pointer {{ $index === 0 ? 'w-6 bg-dagreen-800' : 'w-2 bg-slate-300 hover:bg-slate-400' }}">
+                        </button>
+                    @endforeach
+                </div>
+                @else
+                    <div class="bg-white rounded-xl border border-slate-200 p-8 text-center shadow-sm">
+                        <p class="text-sm font-extrabold text-slate-800">No Active Division Highlights Currently Posted</p>
+                        <p class="text-xs text-slate-500 mt-1">
+                            PMO-curated Operating Unit accomplishments and scheduled spotlights will appear here automatically once published.
                         </p>
                     </div>
-                </div>
-            </div>
+                @endif
+            </section>
             <!-- 6. OPERATING DIVISIONS COVERAGE DIRECTORY -->
             <div
                 class="bg-white p-6 lg:p-7 rounded-xl border border-slate-200 border-t-4 border-t-dagreen-700 shadow-sm space-y-5">
@@ -636,8 +683,142 @@
                 Reserved.</p>
         </div>
     </footer>
-    <!-- Official PST Clock Script -->
+    <!-- Official PST Clock & Highlight Carousel Script -->
     <script>
+        let highlightCarouselPaused = false;
+        let highlightScrollRaf = null;
+
+        function getHighlightSlideStep() {
+            const track = document.getElementById('ouHighlightsTrack');
+            const firstCard = track?.querySelector('.highlight-slide-card');
+            if (!track || !firstCard) return 360;
+            const gap = parseFloat(getComputedStyle(track).columnGap || getComputedStyle(track).gap || '20') || 20;
+            return firstCard.getBoundingClientRect().width + gap;
+        }
+
+        function getHighlightMaxIndex() {
+            const track = document.getElementById('ouHighlightsTrack');
+            if (!track) return 0;
+            const step = getHighlightSlideStep();
+            const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+            if (step <= 0 || maxScroll <= 4) return 0;
+            return Math.max(0, Math.round(maxScroll / step));
+        }
+
+        function renderHighlightDots() {
+            const dotsContainer = document.getElementById('ouHighlightsDots');
+            const prevBtn = document.getElementById('highlightsPrevBtn');
+            const nextBtn = document.getElementById('highlightsNextBtn');
+            if (!dotsContainer) return;
+            const maxIndex = getHighlightMaxIndex();
+            const totalDots = maxIndex + 1;
+            const hasOverflow = maxIndex > 0;
+
+            if (prevBtn) prevBtn.classList.toggle('hidden', !hasOverflow);
+            if (nextBtn) nextBtn.classList.toggle('hidden', !hasOverflow);
+
+            if (totalDots <= 1) {
+                dotsContainer.innerHTML = '';
+                return;
+            }
+
+            dotsContainer.innerHTML = '';
+            for (let i = 0; i < totalDots; i++) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.dotIndex = String(i);
+                btn.setAttribute('aria-label', `Go to carousel position ${i + 1}`);
+                btn.className = i === 0
+                    ? 'highlight-dot h-2 w-6 rounded-full bg-dagreen-800 transition-all cursor-pointer'
+                    : 'highlight-dot h-2 w-2 rounded-full bg-slate-300 hover:bg-slate-400 transition-all cursor-pointer';
+                btn.onclick = () => goToHighlightSlide(i);
+                dotsContainer.appendChild(btn);
+            }
+            syncHighlightDots();
+        }
+
+        function setActiveHighlightDot(activeIndex) {
+            document.querySelectorAll('#ouHighlightsDots .highlight-dot').forEach((dot, idx) => {
+                if (idx === activeIndex) {
+                    dot.className = 'highlight-dot h-2 w-6 rounded-full bg-dagreen-800 transition-all cursor-pointer';
+                } else {
+                    dot.className = 'highlight-dot h-2 w-2 rounded-full bg-slate-300 hover:bg-slate-400 transition-all cursor-pointer';
+                }
+            });
+        }
+
+        function syncHighlightDots() {
+            const track = document.getElementById('ouHighlightsTrack');
+            if (!track) return;
+            const step = getHighlightSlideStep();
+            const maxIndex = getHighlightMaxIndex();
+            const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+
+            let idx = step > 0 ? Math.round(track.scrollLeft / step) : 0;
+            if (maxScroll > 0 && track.scrollLeft >= maxScroll - 4) {
+                idx = maxIndex;
+            }
+            setActiveHighlightDot(Math.max(0, Math.min(maxIndex, idx)));
+        }
+
+        function goToHighlightSlide(index) {
+            const track = document.getElementById('ouHighlightsTrack');
+            if (!track) return;
+            const step = getHighlightSlideStep();
+            const maxIndex = getHighlightMaxIndex();
+            const targetIdx = Math.max(0, Math.min(maxIndex, index));
+            const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+            const targetLeft = targetIdx === maxIndex ? maxScroll : targetIdx * step;
+            track.scrollTo({ left: targetLeft, behavior: 'smooth' });
+            setActiveHighlightDot(targetIdx);
+        }
+
+        function scrollHighlightsCarousel(direction) {
+            const track = document.getElementById('ouHighlightsTrack');
+            if (!track) return;
+            const step = getHighlightSlideStep();
+            const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+
+            if (direction > 0) {
+                if (track.scrollLeft >= maxScroll - 4) {
+                    track.scrollTo({ left: 0, behavior: 'smooth' });
+                } else {
+                    track.scrollBy({ left: step, behavior: 'smooth' });
+                }
+            } else {
+                if (track.scrollLeft <= 4) {
+                    track.scrollTo({ left: maxScroll, behavior: 'smooth' });
+                } else {
+                    track.scrollBy({ left: -step, behavior: 'smooth' });
+                }
+            }
+        }
+
+        const highlightTrack = document.getElementById('ouHighlightsTrack');
+        const highlightSection = document.getElementById('ouHighlightsSection');
+        if (highlightTrack) {
+            highlightTrack.addEventListener('scroll', function() {
+                if (highlightScrollRaf !== null) return;
+                highlightScrollRaf = requestAnimationFrame(() => {
+                    highlightScrollRaf = null;
+                    syncHighlightDots();
+                });
+            }, { passive: true });
+        }
+        if (highlightSection) {
+            highlightSection.addEventListener('mouseenter', () => { highlightCarouselPaused = true; });
+            highlightSection.addEventListener('mouseleave', () => { highlightCarouselPaused = false; });
+            highlightSection.addEventListener('focusin', () => { highlightCarouselPaused = true; });
+            highlightSection.addEventListener('focusout', () => { highlightCarouselPaused = false; });
+        }
+        document.addEventListener('DOMContentLoaded', renderHighlightDots);
+        window.addEventListener('resize', renderHighlightDots);
+        setInterval(() => {
+            if (!highlightCarouselPaused && getHighlightMaxIndex() > 0) {
+                scrollHighlightsCarousel(1);
+            }
+        }, 6000);
+
         function updatePST() {
             const options = {
                 timeZone: 'Asia/Manila',

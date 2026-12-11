@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\Bed2Plan;
+use App\Models\Bed2PlanAmendment;
 use App\Models\FundSource;
 use App\Models\MeansOfVerification;
 use App\Models\MonthlyReport;
 use App\Models\MonthlyReportItem;
 use App\Models\OperatingUnit;
+use App\Models\OuHighlight;
 use App\Models\ReportingPeriod;
 use App\Models\UnlockRequest;
 use App\Models\User;
@@ -90,6 +92,12 @@ class UatDemoSeederTest extends TestCase
         $this->assertTrue(UnlockRequest::where('status', 'pending')->exists());
         $this->assertGreaterThan(0, AuditLog::where('auditable_type', MonthlyReport::class)->count());
 
+        // 3b. Pre-seeded v1 -> v2 BED-2 amendment + pending amendment + live OU highlights
+        $this->assertTrue(Bed2PlanAmendment::where('status', Bed2PlanAmendment::STATUS_APPROVED)->exists());
+        $this->assertTrue(Bed2PlanAmendment::where('status', Bed2PlanAmendment::STATUS_PENDING_HEAD)->exists());
+        $this->assertTrue(Bed2Plan::where('baseline_version', 2)->whereNotNull('original_annual_target')->exists());
+        $this->assertGreaterThanOrEqual(2, OuHighlight::where('is_published', true)->count());
+
         foreach (['encoder@bpi.gov.ph', 'chief@bpi.gov.ph', 'evaluator@bpi.gov.ph', 'admin@bpi.gov.ph', 'director@bpi.gov.ph'] as $email) {
             $user = User::where('email', $email)->firstOrFail();
             $this->assertGreaterThan(0, $user->unreadNotifications()->count(), "Expected unread UAT notification for {$email}.");
@@ -99,10 +107,12 @@ class UatDemoSeederTest extends TestCase
         $snapshot = [
             'users' => User::count(),
             'bed2_plans' => Bed2Plan::count(),
+            'bed2_plan_amendments' => Bed2PlanAmendment::count(),
             'monthly_reports' => MonthlyReport::count(),
             'monthly_report_items' => MonthlyReportItem::count(),
             'movs' => MeansOfVerification::count(),
             'unlock_requests' => UnlockRequest::count(),
+            'ou_highlights' => OuHighlight::count(),
             'audit_logs' => AuditLog::count(),
             'notifications' => DB::table('notifications')->count(),
         ];
@@ -112,10 +122,12 @@ class UatDemoSeederTest extends TestCase
         $this->assertSame($snapshot, [
             'users' => User::count(),
             'bed2_plans' => Bed2Plan::count(),
+            'bed2_plan_amendments' => Bed2PlanAmendment::count(),
             'monthly_reports' => MonthlyReport::count(),
             'monthly_report_items' => MonthlyReportItem::count(),
             'movs' => MeansOfVerification::count(),
             'unlock_requests' => UnlockRequest::count(),
+            'ou_highlights' => OuHighlight::count(),
             'audit_logs' => AuditLog::count(),
             'notifications' => DB::table('notifications')->count(),
         ]);
